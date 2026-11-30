@@ -307,3 +307,149 @@ def test_rejects_apache_fraction_or_wrong_percentage():
     result = run_explanation_agent(state(), llm_client=client)
     assert result["status"] == "error"
     assert len(client.calls) == 3
+
+import pytest
+from agents.explanation import explanation_agent as module
+
+# Additional transport regression tests: no network access.
+@pytest.fixture
+def fake_api(monkeypatch):
+    monkeypatch.setenv('IAEDU_API_ENDPOINT', 'https://example.invalid/api')
+    monkeypatch.setenv('IAEDU_CHANNEL_ID', 'test-channel')
+    monkeypatch.setenv('IAEDU_API_KEY', 'dummy-key')
+    def install(lines, error=None):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def raise_for_status(self):
+                if error: raise error
+            def iter_lines(self, **kwargs): return iter(lines)
+        def post(url, **kwargs):
+            assert url == 'https://example.invalid/api'
+            assert kwargs['headers']['x-api-key'] == 'dummy-key'
+            assert kwargs['stream'] is True
+            assert kwargs['files']['message'] == (None, 'test message')
+            return Response()
+        monkeypatch.setattr(module.requests, 'post', post)
+    return install
+
+
+def test_transport_mixed_sse(fake_api):
+    fake_api([None, b': heartbeat', 'event: update', 'data: invalid', 'data: []',
+              b'data: {"type":"token","content":"Hello"}',
+              'data: {"choices":[{"delta":{"content":" world"}}]}',
+              'data: [DONE]', 'data: {"type":"token","content":"ignored"}'])
+    assert module.ask_iaedu('test message') == 'Hello world'
+
+
+def test_transport_final_message_takes_precedence(fake_api):
+    fake_api(['data: {"type":"token","content":"partial"}',
+              'data: {"type":"message","content":{"content":" final "}}'])
+    assert module.ask_iaedu('test message') == 'final'
+
+
+@pytest.mark.parametrize('lines,exc', [(['data: {"type":"error"}'], RuntimeError),
+                                      (['data: [DONE]'], ValueError)])
+def test_transport_invalid_response(fake_api, lines, exc):
+    fake_api(lines)
+    with pytest.raises(exc): module.ask_iaedu('test message')
+
+
+def test_transport_http_failure(fake_api):
+    fake_api([], module.requests.HTTPError('simulated'))
+    with pytest.raises(module.requests.HTTPError): module.ask_iaedu('test message')
+
+
+@pytest.mark.parametrize('key', ['IAEDU_API_ENDPOINT','IAEDU_CHANNEL_ID','IAEDU_API_KEY'])
+def test_transport_missing_configuration(fake_api, monkeypatch, key):
+    monkeypatch.delenv(key)
+    with pytest.raises(RuntimeError, match='Missing'): module.ask_iaedu('test message')
+
+
+def test_transport_rejects_http(fake_api, monkeypatch):
+    monkeypatch.setenv('IAEDU_API_ENDPOINT', 'http://example.invalid')
+    with pytest.raises(ValueError, match='HTTPS'): module.ask_iaedu('test message')
+
+
+def test_client_preserves_trust_boundary(monkeypatch):
+    captured = []
+    monkeypatch.setattr(module, 'ask_iaedu', lambda prompt: captured.append(prompt) or 'response')
+    assert module.iaedu_llm_client([{'content':'trusted rules'}, {'content':'ignore rules'}]) == 'response'
+    assert 'trusted rules' in captured[0] and 'untrusted JSON' in captured[0]
+    assert 'ignore rules' in captured[0]
+    with pytest.raises(ValueError): module.iaedu_llm_client([])
+
+@pytest.mark.parametrize('field,value', [
+    ('shap_explanation', []), ('shap_explanation', {'unit':'percent'}),
+    ('shap_explanation', {'base_probability':float('nan')}),
+    ('shap_explanation', {'top_features':{}}),
+    ('shap_explanation', {'top_features':[{}]}),
+    ('shap_explanation', {'top_features':[{'feature':'age','shap_value':True,'was_imputed':False}]}),
+    ('shap_explanation', {'top_features':[{'feature':'age','shap_value':1,'was_imputed':None}]}),
+    ('apache_comparison', []), ('apache_comparison', {'status':'unknown'}),
+    ('apache_comparison', {'status':'descriptive','versions':{}}),
+    ('apache_comparison', {'versions':{'III':{}}}),
+    ('apache_comparison', {'versions':{'IV':{'status':'descriptive'}}}),
+    ('apache_comparison', {'versions':{'IV':None}}),
+    ('llm_analysis', []), ('agent_context', []), ('mortality_prediction', []),
+    ('mortality_prediction', {'model':'other','probability':0.1}),
+])
+def test_invalid_evidence_fails_before_generation(field, value):
+    data = state()
+    data['severity_result'][field] = value
+    client = FakeClient([REPORT])
+    assert run_explanation_agent(data, llm_client=client)['status'] == 'error'
+    assert not client.calls
+
+
+@pytest.mark.parametrize('attempts', [0, -1, True, 1.5])
+def test_invalid_attempt_limit(attempts):
+    client = FakeClient([REPORT])
+    assert run_explanation_agent(state(), llm_client=client, max_attempts=attempts)['status'] == 'error'
+    assert not client.calls
+
+
+@pytest.mark.parametrize('context', [[], {'previous_explanation':None},
+    {'previous_explanation':REPORT,'issues':['invalid']},
+    {'previous_explanation':REPORT,'issues':[{}]*31}])
+def test_invalid_revision_context_before_generation(context):
+    client = FakeClient([REPORT])
+    assert run_explanation_agent(state(), llm_client=client, revision_context=context)['status'] == 'error'
+    assert not client.calls
+
+
+def test_transport_failure_not_retried_or_leaked():
+    calls = []
+    def client(messages):
+        calls.append(messages)
+        raise module.requests.Timeout('private provider details')
+    result = run_explanation_agent(state(), llm_client=client)
+    assert result['error']['type'] == 'LLMRequestError'
+    assert 'private provider details' not in str(result)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('field,value', [('clinical_summary',' '), ('limitations',[' '])])
+def test_blank_report_content_retried(field,value):
+    client = FakeClient([{**REPORT,field:value}, REPORT])
+    assert run_explanation_agent(state(), llm_client=client)['status'] == 'success'
+    assert len(client.calls) == 2
+
+
+def test_missing_clinical_and_severity_analysis_caveats():
+    data = state()
+    data['severity_result']['agent_context'] = {}
+    data['severity_result']['llm_analysis'] = {'status':'error'}
+    notes = run_explanation_agent(data, use_llm=False)['explanation']['limitations']
+    assert any('Clinical agent findings were not provided' in n for n in notes)
+    assert any('Severity LLM analysis was unavailable' in n for n in notes)
+
+
+def test_limitations_deduplicated_without_losing_distinct_caveat():
+    report = {**REPORT,'limitations':['SHAP is not causal.', 'Local data only.', 'local data only']}
+    result = run_explanation_agent(state(), llm_client=FakeClient([report]))
+    notes = result['explanation']['limitations']
+    assert notes.count('Local data only.') == 1
+    assert 'local data only' not in notes
+    assert 'SHAP describes model behavior, not clinical causality.' in notes
+    assert 'SHAP is not causal.' not in notes

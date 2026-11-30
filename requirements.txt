@@ -6,3 +6,9 @@ xgboost
 scipy
 joblib
 matplotlib
+shap
+pydantic>=2
+requests
+python-dotenv
+pytest
+pytest-cov

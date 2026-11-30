@@ -471,3 +471,43 @@ def test_old_top_level_approval_not_reused_after_critic_failure(isolated, monkey
     state = orch.run_orchestrator(141765)
     assert state["status"] == "partial"
     assert not critic_file.exists()
+
+
+@pytest.mark.parametrize('data', [None, [], {'status':'unknown'}, {'status':'success','patient_id':99}, {'status':'success','patient_id':141765,'agent_output':{}}, {'status':'success','patient_id':141765,'agent_output':{'status':'success','patient_id':99}}])
+def test_invalid_agent_contract_not_cached(isolated, monkeypatch, data):
+    monkeypatch.setattr(orch, 'execute_agent', lambda *a: data)
+    result = orch.get_or_run_agent('vital', 141765)
+    assert result['status'] == 'error'
+    assert result['data'] is None
+    assert orch.load_cached_agent(141765, 'vital') is None
+
+
+def test_unknown_agent_rejected():
+    with pytest.raises(ValueError, match='Unknown Data Agent'):
+        orch.get_or_run_agent('unknown', 141765)
+
+
+def test_missing_agent_module(tmp_path, monkeypatch):
+    monkeypatch.setattr(orch, 'ROOT', tmp_path)
+    with pytest.raises(FileNotFoundError):
+        orch.agent_fingerprint({'module':'missing.module','sources':[]})
+
+
+def test_save_json_failed_serialization_preserves_previous(tmp_path):
+    path = tmp_path / 'state.json'
+    orch.save_json(path, {'version': 1})
+    with pytest.raises(TypeError):
+        orch.save_json(path, {'bad': object()})
+    assert json.loads(path.read_text()) == {'version': 1}
+    assert not path.with_suffix('.json.tmp').exists()
+
+
+@pytest.mark.parametrize('result', [None, {'status':'error'}, {'status':'success','patientunitstayid':1,'explanation':[]}, {'status':'success','patientunitstayid':1,'explanation':{k:'valid' for k in ('mortality_summary','clinical_summary','shap_summary','overall_explanation')}}])
+def test_invalid_report_never_rendered(result):
+    with pytest.raises(ValueError):
+        orch.explanation_to_critic_text(result, 1)
+
+
+def test_compatibility_entry_point_delegates(monkeypatch):
+    monkeypatch.setattr(orch, 'run_orchestrator', lambda patient_id: {'patient':patient_id})
+    assert orch.run_full_pipeline(12) == {'patient':12}

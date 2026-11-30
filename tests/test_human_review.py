@@ -172,28 +172,28 @@ def test_no_approval_if_critic_review_error(review_env):
 
 
 def test_terminal_menu_approve(review_env, monkeypatch, capsys):
-    from scripts import researcher_review
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906", "--reviewer", "tester"])
-    answers = iter(["3", "1", "y", "4", "7"])
+    from scripts import start_iach
+    answers = iter(["3", "1", "y"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     printed = capsys.readouterr().out
     assert "Mortality Summary" in printed
     assert "Investigator approved version 0" in printed
-    assert "Decision: approved" in printed
+    assert "Returning to patient selection" in printed
+    start_iach.show_history(human.get_review(156906))
+    assert "Decision: approved" in capsys.readouterr().out
     assert human.get_review(156906)["status"] == "approved"
 
 
 def test_terminal_menu_exit_without_decision(review_env, monkeypatch):
-    from scripts import researcher_review
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906"])
+    from scripts import start_iach
     monkeypatch.setattr("builtins.input", lambda prompt="": "7")
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     assert human.get_review(156906)["status"] == "pending"
 
 
 def test_cli_displays_critic_issues_after_human_revision(review_env, monkeypatch, capsys):
-    from scripts import researcher_review
+    from scripts import start_iach
 
     def fake_revision(patient_id, feedback, reviewer):
         session = human.get_review(patient_id)
@@ -209,11 +209,10 @@ def test_cli_displays_critic_issues_after_human_revision(review_env, monkeypatch
         session["current_version"] = 1
         return session
 
-    monkeypatch.setattr(researcher_review, "request_revision", fake_revision)
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906"])
-    answers = iter(["2", "Simplify SHAP", "", "7"])
+    monkeypatch.setattr(start_iach, "request_revision", fake_revision)
+    answers = iter(["2", "Simplify SHAP", "", "3", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     output = capsys.readouterr().out
     assert "identified 1 issue(s)" in output
     assert "unsupported_treeshap_label" in output
@@ -223,7 +222,7 @@ def test_cli_displays_critic_issues_after_human_revision(review_env, monkeypatch
 
 
 def test_cli_displays_revised_report_and_full_critic_prefix(review_env, monkeypatch, capsys):
-    from scripts import researcher_review
+    from scripts import start_iach
 
     def fake_revision(patient_id, feedback, reviewer):
         session = deepcopy(human.get_review(patient_id))
@@ -235,24 +234,22 @@ def test_cli_displays_revised_report_and_full_critic_prefix(review_env, monkeypa
         session["current_version"] = 1
         return session
 
-    monkeypatch.setattr(researcher_review, "request_revision", fake_revision)
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906"])
-    answers = iter(["2", "Simplify", "", "7"])
+    monkeypatch.setattr(start_iach, "request_revision", fake_revision)
+    answers = iter(["2", "Simplify", "", "3", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     output = capsys.readouterr().out
-    assert "REVISED EXPLANATION — VERSION 1" in output
+    assert "Revised version 1 is ready for review" in output
     assert "Clear revised SHAP explanation for researchers." in output
     assert "[CRITIC AGENT] Approved — No issues identified." in output
     assert "Awaiting explicit researcher approval" in output
 
 
 def test_cli_confirmation_rejects_default_and_accepts_yes(review_env, monkeypatch, capsys):
-    from scripts import researcher_review
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906"])
+    from scripts import start_iach
     answers = iter(["1", "n", "1", "y", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     output = capsys.readouterr().out
     assert "[CANCELLED] No approval was recorded." in output
     assert "Investigator approved version 0" in output
@@ -262,16 +259,15 @@ def test_cli_confirmation_rejects_default_and_accepts_yes(review_env, monkeypatc
 
 
 def test_cli_rejects_approval_when_critic_has_issues(review_env, monkeypatch, capsys):
-    from scripts import researcher_review
+    from scripts import start_iach
     path = orch.OUTPUT_DIR / "156906" / "patient_state.json"
     state = json.loads(path.read_text(encoding="utf-8"))
     state["critic"].update(status="needs_revision", approved=False, issues=[{"code": "test_issue", "severity": "minor"}])
     orch.save_json(path, state)
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906"])
     # Avoid an endless loop by consuming one attempted approval and then exit.
     choices = iter(["1", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(choices))
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     output = capsys.readouterr().out
     assert "Cannot approve: Critic Agent has not approved" in output
     assert "test_issue" in output
@@ -298,7 +294,7 @@ def test_human_revision_sends_feedback_to_critic(review_env):
 
 
 def test_cli_accessible_and_technical_views_are_separate(review_env, capsys):
-    from scripts.researcher_review import show_accessible_report, show_technical_report
+    from scripts.start_iach import show_accessible_report, show_technical_report
     version = deepcopy(human.get_review(156906)['versions'][0])
     version['explanation']['shap_explanation'] = {'method':'TreeSHAP','unit':'log-odds',
        'top_features':[{'feature':'rr_last','original_value':33.0,'shap_value':0.4086771607398987,
@@ -323,7 +319,7 @@ def test_cli_accessible_and_technical_views_are_separate(review_env, capsys):
 
 
 def test_cli_displays_feedback_compliance_separately(capsys):
-    from scripts.researcher_review import show_feedback_compliance
+    from scripts.start_iach import show_feedback_compliance
     show_feedback_compliance({'status':'approved','feedback_compliance':{
         'status':'partially_satisfied', 'summary':'One request remains.',
         'requirements':[{'requirement':'Use friendly names', 'status':'not_satisfied',
@@ -335,11 +331,10 @@ def test_cli_displays_feedback_compliance_separately(capsys):
 
 
 def test_cli_menu_uses_separate_full_technical_accessible_views(review_env, monkeypatch, capsys):
-    from scripts import researcher_review
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906"])
+    from scripts import start_iach
     choices = iter(["3", "5", "6", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(choices))
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     output = capsys.readouterr().out
     assert "3. View full report" in output
     assert "4. View history" in output
@@ -353,16 +348,15 @@ def test_cli_menu_uses_separate_full_technical_accessible_views(review_env, monk
 
 
 def test_cli_invalid_choice_shows_correct_range(review_env, monkeypatch, capsys):
-    from scripts import researcher_review
-    monkeypatch.setattr("sys.argv", ["researcher_review", "156906"])
+    from scripts import start_iach
     choices = iter(["8", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(choices))
-    researcher_review.main()
+    start_iach.run_review_cli(156906, reviewer="tester")
     assert "Invalid option; enter 1–7." in capsys.readouterr().out
 
 
 def test_accessible_view_keeps_imputation_and_limitations(review_env, capsys):
-    from scripts.researcher_review import show_accessible_report
+    from scripts.start_iach import show_accessible_report
     version = deepcopy(human.get_review(156906)['versions'][0])
     version['explanation']['mortality_prediction'] = {'probability': 0.02536257542669773}
     version['explanation']['shap_explanation'] = {'top_features': [
@@ -381,7 +375,7 @@ def test_accessible_view_keeps_imputation_and_limitations(review_env, capsys):
 
 
 def test_technical_view_shows_structured_comparison_without_narrative(review_env, capsys):
-    from scripts.researcher_review import show_technical_report
+    from scripts.start_iach import show_technical_report
     version = deepcopy(human.get_review(156906)['versions'][0])
     version['explanation']['apache_comparison'] = {'versions': {'IV': {
         'apache_score': 18, 'apache_probability': 0.0068094464700123,
