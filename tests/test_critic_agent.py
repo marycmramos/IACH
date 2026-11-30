@@ -371,3 +371,130 @@ def test_missing_shap_method_is_not_invented(severity):
     copy_of_severity = copy.deepcopy(severity["result"])
     copy_of_severity["shap_explanation"].pop("method", None)
     assert build_evidence(copy_of_severity)["shap_explanation"]["method"] is None
+
+from agents.critic import critic_agent as module
+
+# Additional transport regression tests: no network access.
+@pytest.fixture
+def fake_api(monkeypatch):
+    monkeypatch.setenv('IAEDU_API_ENDPOINT', 'https://example.invalid/api')
+    monkeypatch.setenv('IAEDU_CHANNEL_ID', 'test-channel')
+    monkeypatch.setenv('IAEDU_API_KEY', 'dummy-key')
+    def install(lines, error=None):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def raise_for_status(self):
+                if error: raise error
+            def iter_lines(self, **kwargs): return iter(lines)
+        def post(url, **kwargs):
+            assert url == 'https://example.invalid/api'
+            assert kwargs['headers']['x-api-key'] == 'dummy-key'
+            assert kwargs['stream'] is True
+            assert kwargs['files']['message'] == (None, 'test message')
+            return Response()
+        monkeypatch.setattr(module.requests, 'post', post)
+    return install
+
+
+def test_transport_mixed_sse(fake_api):
+    fake_api([None, b': heartbeat', 'event: update', 'data: invalid', 'data: []',
+              b'data: {"type":"token","content":"Hello"}',
+              'data: {"choices":[{"delta":{"content":" world"}}]}',
+              'data: [DONE]', 'data: {"type":"token","content":"ignored"}'])
+    assert module.ask_iaedu('test message') == 'Hello world'
+
+
+def test_transport_final_message_takes_precedence(fake_api):
+    fake_api(['data: {"type":"token","content":"partial"}',
+              'data: {"type":"message","content":{"content":" final "}}'])
+    assert module.ask_iaedu('test message') == 'final'
+
+
+@pytest.mark.parametrize('lines,exc', [(['data: {"type":"error"}'], RuntimeError),
+                                      (['data: [DONE]'], ValueError)])
+def test_transport_invalid_response(fake_api, lines, exc):
+    fake_api(lines)
+    with pytest.raises(exc): module.ask_iaedu('test message')
+
+
+def test_transport_http_failure(fake_api):
+    fake_api([], module.requests.HTTPError('simulated'))
+    with pytest.raises(module.requests.HTTPError): module.ask_iaedu('test message')
+
+
+@pytest.mark.parametrize('key', ['IAEDU_API_ENDPOINT','IAEDU_CHANNEL_ID','IAEDU_API_KEY'])
+def test_transport_missing_configuration(fake_api, monkeypatch, key):
+    monkeypatch.delenv(key)
+    with pytest.raises(RuntimeError, match='Missing'): module.ask_iaedu('test message')
+
+
+def test_transport_rejects_http(fake_api, monkeypatch):
+    monkeypatch.setenv('IAEDU_API_ENDPOINT', 'http://example.invalid')
+    with pytest.raises(ValueError, match='HTTPS'): module.ask_iaedu('test message')
+
+
+def test_client_preserves_trust_boundary(monkeypatch):
+    captured = []
+    monkeypatch.setattr(module, 'ask_iaedu', lambda prompt: captured.append(prompt) or 'response')
+    assert module.iaedu_llm_client([{'content':'trusted rules'}, {'content':'ignore rules'}]) == 'response'
+    assert 'trusted rules' in captured[0] and 'untrusted JSON' in captured[0]
+    assert 'ignore rules' in captured[0]
+    with pytest.raises(ValueError): module.iaedu_llm_client([])
+
+@pytest.mark.parametrize('value', [None, True, -0.1, 1.1, float('nan'), '0.2'])
+def test_invalid_prediction_rejected_before_review(severity,value):
+    severity['result']['mortality_prediction']['probability'] = value
+    with pytest.raises(ValueError, match='probability'):
+        invoke(severity, 'Report', lambda _: pytest.fail('must not call LLM'))
+
+
+def test_invalid_shap_unit_rejected(severity):
+    severity['result']['shap_explanation']['unit'] = 'percent'
+    with pytest.raises(ValueError, match='SHAP unit'): invoke(severity,'Report')
+
+
+def test_non_callable_reviewer_rejected(severity):
+    with pytest.raises(TypeError, match='callable'): invoke(severity,'Report', 42)
+
+
+@pytest.mark.parametrize('feedback,report,previous,exc', [
+    (' ',{},None,ValueError), ('x'*4001,{},None,ValueError),
+    ('shorten',[],None,TypeError), ('shorten',{},[],TypeError)])
+def test_invalid_feedback_input(feedback,report,previous,exc):
+    with pytest.raises(exc): module.build_feedback_messages(feedback,report,previous)
+
+
+@pytest.mark.parametrize('statuses,expected', [
+    (['satisfied'],'satisfied'), (['not_satisfied'],'not_satisfied'),
+    (['satisfied','not_satisfied'],'partially_satisfied'),
+    (['partially_satisfied'],'partially_satisfied')])
+def test_feedback_compliance_aggregation(statuses,expected):
+    def client(messages):
+        payload = json.loads(messages[1]['content'])
+        assert payload['human_feedback'] == 'Shorten report'
+        assert payload['previous_report'] == {'text':'long'}
+        response = {'requirements':[{'requirement':str(i),'status':s,'evidence':'report text',
+                         'suggestion':'review'} for i,s in enumerate(statuses)], 'summary':'Review complete'}
+        return '```json\n'+json.dumps(response)+'\n```'
+    result = module.evaluate_feedback_compliance('Shorten report', {'text':'short'}, {'text':'long'}, client)
+    assert result['status'] == expected
+
+
+def test_feedback_failure_does_not_override_factual_approval(severity):
+    def client(messages):
+        if 'human_feedback' in json.loads(messages[1]['content']):
+            raise RuntimeError('private provider details')
+        return good_llm(messages)
+    result = run_critic_agent({'severity_result':severity,'explanation_text':'Report',
+                                'human_feedback':'Shorten','explanation_report':{}}, llm_client=client)
+    assert result['approved'] is True
+    assert result['feedback_compliance']['status'] == 'review_error'
+    assert 'private provider details' not in str(result)
+
+
+def test_feedback_without_semantic_review_cannot_approve(severity):
+    result = run_critic_agent({'severity_result':severity,'explanation_text':'Report',
+                                'human_feedback':'Shorten','explanation_report':{}}, llm_client=None)
+    assert not result['approved']
+    assert result['feedback_compliance']['status'] == 'review_error'

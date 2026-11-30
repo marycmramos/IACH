@@ -276,3 +276,49 @@ def test_rejects_unknown_agent_in_severity_input():
     bad["agent_results"] = {"unexpected": {"status": "success"}}
     with pytest.raises(ValueError, match="Unknown agent"):
         severity.run_severity_agent(bad, llm_client=None)
+
+@pytest.mark.parametrize('bad', [[], 'invalid'])
+def test_apache_invalid_container(bad):
+    with pytest.raises(TypeError):
+        severity.compare_apache(0.1, bad)
+
+
+def test_apache_missing_probability_and_version():
+    result = severity.compare_apache(0.1, {'IV': {'score': 30}, 'IVa': None})
+    assert result['status'] == 'unavailable'
+    assert result['versions']['IV']['apache_score'] == 30
+    assert result['versions']['IV']['status'] == 'unavailable'
+
+
+@pytest.mark.parametrize('row, error', [(42, TypeError), ({'version':'IVa'}, ValueError)])
+def test_apache_invalid_row(row, error):
+    with pytest.raises(error):
+        severity.compare_apache(0.1, {'IV': row})
+
+
+@pytest.mark.parametrize('data, error', [(None, TypeError), ({}, ValueError), ({'patientunitstayid':1}, TypeError), ({'patientunitstayid':1,'features':{},'agent_results':[]}, TypeError)])
+def test_severity_invalid_input_contract(data, error):
+    with pytest.raises(error):
+        severity.run_severity_agent(data, llm_client=None)
+
+
+def test_severity_noncallable_llm(fake_prediction):
+    with pytest.raises(TypeError, match='callable'):
+        severity.run_severity_agent(_input(), llm_client=42)
+
+
+def test_context_removes_raw_data_and_handles_bad_output():
+    from pydantic import BaseModel
+    class Finding(BaseModel):
+        findings: list[str]
+    result = severity.llm_agent_context({'vital': {'status':'success','agent_output':Finding(findings=['observed']),'raw_data':'secret','patterns':[{'pattern':'stable'}]}, 'clinical': 42})
+    assert result['vital']['findings'] == ['observed']
+    assert result['vital']['patterns'] == [{'pattern':'stable'}]
+    assert 'raw_data' not in result['vital']
+    assert result['clinical'] == {'status':'unrecognized_output'}
+
+
+def test_sse_openai_style_and_malformed_events(iaedu_env, monkeypatch):
+    lines = [b'', b'data: invalid', b'data: []', b'data: {"choices":[{"delta":{"content":"ok"}}]}', b'data: [DONE]']
+    monkeypatch.setattr(severity.requests, 'post', lambda *a, **k: _FakeResponse(lines))
+    assert severity.ask_iaedu('test') == 'ok'
