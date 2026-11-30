@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import sys
 import types
 
+import pytest
+
 from scripts import start_iach as cli
 from scripts import start_iach as start
 
@@ -116,3 +118,70 @@ def test_failure_shows_short_message_and_keeps_log(monkeypatch, tmp_path, capsys
     assert 'vital=insufficient_data' in output
     assert 'Pipeline log:' in output
     assert 'Vital: data incomplete' not in output
+
+
+@pytest.mark.parametrize('raw', ['0','-1','abc','',None])
+def test_patient_id_invalid(raw):
+    with pytest.raises(ValueError, match='positive integer'):
+        start._patient_id(raw)
+
+
+def test_resume_missing_state(monkeypatch,tmp_path,capsys):
+    from orchestration import orchestrator
+    monkeypatch.setattr(orchestrator,'OUTPUT_DIR',tmp_path)
+    assert not start.launch(12,resume=True)
+    assert 'No saved analysis' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('answer,expected', [('',True),('invalid',False)])
+def test_saved_analysis_choice(monkeypatch,tmp_path,answer,expected):
+    from orchestration import orchestrator
+    monkeypatch.setattr(orchestrator,'OUTPUT_DIR',tmp_path)
+    (tmp_path/'12').mkdir()
+    (tmp_path/'12'/'patient_state.json').write_text('{}')
+    monkeypatch.setattr('builtins.input',lambda *a:answer)
+    calls=[]
+    monkeypatch.setattr(start,'run_review_cli',lambda *a,**k:calls.append(a))
+    monkeypatch.setattr(orchestrator,'run_orchestrator',lambda *a:pytest.fail('Unexpected rerun'))
+    assert start.launch(12) is expected
+    assert bool(calls) is expected
+
+
+def test_pipeline_exception_hides_sensitive_message(monkeypatch,tmp_path,capsys):
+    from orchestration import orchestrator
+    monkeypatch.setattr(orchestrator,'OUTPUT_DIR',tmp_path)
+    def fail(*a):
+        raise RuntimeError('synthetic-secret')
+    monkeypatch.setattr(orchestrator,'run_orchestrator',fail)
+    assert not start.launch(12)
+    output=capsys.readouterr().out
+    assert 'RuntimeError' in output
+    assert 'synthetic-secret' not in output
+
+
+def test_unexpected_pipeline_result(monkeypatch,tmp_path,capsys):
+    from orchestration import orchestrator
+    monkeypatch.setattr(orchestrator,'OUTPUT_DIR',tmp_path)
+    monkeypatch.setattr(orchestrator,'run_orchestrator',lambda *a:None)
+    assert not start.launch(12)
+    assert 'unexpected result' in capsys.readouterr().out
+
+
+def test_selection_loop_validates_and_exits(monkeypatch,capsys):
+    answers=iter(['bad','12','q'])
+    monkeypatch.setattr('builtins.input',lambda *a:next(answers))
+    calls=[]
+    monkeypatch.setattr(start,'launch',lambda *a,**k:calls.append((a,k)))
+    start._patient_selection_loop(reviewer='tester',verbose=True)
+    assert calls==[((12,),{'reviewer':'tester','verbose':True})]
+    output=capsys.readouterr().out
+    assert 'positive integer' in output and '[EXIT]' in output
+
+
+@pytest.mark.parametrize('args,code', [(['--resume'],2),(['-1'],2),(['12'],1)])
+def test_main_exit_codes(monkeypatch,args,code):
+    monkeypatch.setattr(sys,'argv',['start_iach',*args])
+    monkeypatch.setattr(start,'launch',lambda *a,**k:False)
+    with pytest.raises(SystemExit) as exc:
+        start.main()
+    assert exc.value.code==code

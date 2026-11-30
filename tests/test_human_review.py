@@ -171,16 +171,12 @@ def test_no_approval_if_critic_review_error(review_env):
         human.approve_review(156906)
 
 
-
 def test_terminal_menu_approve(review_env, monkeypatch, capsys):
     from scripts import start_iach
-
     answers = iter(["3", "1", "y"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     start_iach.run_review_cli(156906, reviewer="tester")
-
     printed = capsys.readouterr().out
-
     assert "Mortality Summary" in printed
     assert "Investigator approved version 0" in printed
     assert "Returning to patient selection" in printed
@@ -189,10 +185,8 @@ def test_terminal_menu_approve(review_env, monkeypatch, capsys):
     assert human.get_review(156906)["status"] == "approved"
 
 
-
 def test_terminal_menu_exit_without_decision(review_env, monkeypatch):
     from scripts import start_iach
-    
     monkeypatch.setattr("builtins.input", lambda prompt="": "7")
     start_iach.run_review_cli(156906, reviewer="tester")
     assert human.get_review(156906)["status"] == "pending"
@@ -216,7 +210,6 @@ def test_cli_displays_critic_issues_after_human_revision(review_env, monkeypatch
         return session
 
     monkeypatch.setattr(start_iach, "request_revision", fake_revision)
-    
     answers = iter(["2", "Simplify SHAP", "", "3", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     start_iach.run_review_cli(156906, reviewer="tester")
@@ -242,7 +235,6 @@ def test_cli_displays_revised_report_and_full_critic_prefix(review_env, monkeypa
         return session
 
     monkeypatch.setattr(start_iach, "request_revision", fake_revision)
-    
     answers = iter(["2", "Simplify", "", "3", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     start_iach.run_review_cli(156906, reviewer="tester")
@@ -255,7 +247,6 @@ def test_cli_displays_revised_report_and_full_critic_prefix(review_env, monkeypa
 
 def test_cli_confirmation_rejects_default_and_accepts_yes(review_env, monkeypatch, capsys):
     from scripts import start_iach
-    
     answers = iter(["1", "n", "1", "y", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
     start_iach.run_review_cli(156906, reviewer="tester")
@@ -273,7 +264,6 @@ def test_cli_rejects_approval_when_critic_has_issues(review_env, monkeypatch, ca
     state = json.loads(path.read_text(encoding="utf-8"))
     state["critic"].update(status="needs_revision", approved=False, issues=[{"code": "test_issue", "severity": "minor"}])
     orch.save_json(path, state)
-    
     # Avoid an endless loop by consuming one attempted approval and then exit.
     choices = iter(["1", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(choices))
@@ -342,7 +332,6 @@ def test_cli_displays_feedback_compliance_separately(capsys):
 
 def test_cli_menu_uses_separate_full_technical_accessible_views(review_env, monkeypatch, capsys):
     from scripts import start_iach
-    
     choices = iter(["3", "5", "6", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(choices))
     start_iach.run_review_cli(156906, reviewer="tester")
@@ -360,7 +349,6 @@ def test_cli_menu_uses_separate_full_technical_accessible_views(review_env, monk
 
 def test_cli_invalid_choice_shows_correct_range(review_env, monkeypatch, capsys):
     from scripts import start_iach
-    
     choices = iter(["8", "7"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(choices))
     start_iach.run_review_cli(156906, reviewer="tester")
