@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import sys
 import types
 
-from scripts import researcher_review as cli
+from scripts import start_iach as cli
 from scripts import start_iach as start
 
 
