@@ -192,7 +192,6 @@ def _validate_apache(apache: Any) -> None:
 
 
 def _safe_shap(shap: dict) -> dict:
-    """Include only informative SHAP fields; never forward the full 53-feature raw vector."""
     top = shap.get("top_features") or []
     return {
         "method": shap.get("method"),
@@ -218,7 +217,6 @@ def _safe_apache(apache: dict) -> dict:
 
 
 def _validate_apache_display(report: dict, severity: dict) -> None:
-    """Verifica a apresentacao das probabilidades APACHE."""
 
     comparison = severity.get("apache_comparison") or {}
 
@@ -240,10 +238,8 @@ def _validate_apache_display(report: dict, severity: dict) -> None:
 
         probability = row["apache_probability"]
 
-        # O valor original e uma fracao.
         expected = f"{100 * probability:.2f}%"
 
-        # Associar a percentagem a versao APACHE correta.
         pattern = (
             rf"\bAPACHE\s+{re.escape(version)}\b"
             rf"(?:(?!APACHE\s+IVa?\b).){{0,200}}?"
@@ -281,7 +277,6 @@ def _validate_grounding(report: dict, severity: dict) -> None:
 
     if re.search(r"\d+(?:\.\d+)?\s*%", report["shap_summary"]):
         raise ValueError("SHAP summary must not express contributions as percentages")
-    # Do not attach unvalidated qualitative risk categories to a numerical estimate.
     risk_category = re.compile(
         r"\b(?:low|moderate|medium|high|elevated|minimal)\b"
         r"(?:[\w\s-]{0,85})\b(?:mortality|risk|probability)\b",
@@ -341,7 +336,6 @@ def _sources(state: dict) -> tuple[dict, dict, Any]:
 
 
 def _safe_findings(findings: dict) -> dict:
-    """Reuse Severity's narrow evidence view; never send raw patient data to the LLM."""
     safe = {}
     for name in AGENTS:
         if name not in findings:
@@ -392,10 +386,6 @@ def _limitations(severity: dict, findings: dict) -> list[str]:
 
 
 def _limitation_topic(note: str) -> str | None:
-    """Recognize only obvious repetitions of the agent's mandatory caveats.
-
-    Avoid broad fuzzy matching, which could remove distinct, useful limitations.
-    """
     value = note.casefold()
     if ("clinical" in value and ("findings" in value or "agents" in value)
             and any(word in value for word in ("not provided", "unavailable", "missing", "no clinical"))):
@@ -410,7 +400,6 @@ def _limitation_topic(note: str) -> str | None:
 
 
 def _merge_limitations(generated: list[str], mandatory: list[str]) -> list[str]:
-    """Keep mandatory wording authoritative and preserve additional caveats."""
     mandatory_topics = {_limitation_topic(item) for item in mandatory}
     unique = []
     seen = set()
@@ -479,7 +468,6 @@ def _validate_report(value: Any) -> dict:
 
 
 def ask_iaedu(message: str) -> str:
-    """IAedu POST multipart + streaming SSE, following the project's Severity Agent."""
     endpoint = os.getenv("IAEDU_API_ENDPOINT", "").strip()
     channel = os.getenv("IAEDU_CHANNEL_ID", "").strip()
     key = os.getenv("IAEDU_API_KEY", "").strip()
@@ -543,10 +531,6 @@ def run_explanation_agent(
     max_attempts: int = 3,
     revision_context: dict | None = None,
 ) -> dict:
-    """Return structured explanation. llm_client accepts [system, user] messages.
-
-    Format errors are retried; transport/server errors fail immediately.
-    """
     if not isinstance(patient_state, dict):
         return _error("ValidationError", "patient_state must be a dictionary")
     episode_id = patient_state.get("patientunitstayid", patient_state.get("patient_id"))
@@ -613,8 +597,6 @@ def run_explanation_agent(
                 
                 except (ValidationError, ValueError, TypeError, json.JSONDecodeError) as exc:
 
-                    # Mostrar apenas informacao segura de diagnostico.
-                    # Nao imprimir a resposta bruta do LLM nem dados do paciente.
                     if isinstance(exc, ValueError):
                         error_detail = str(exc)[:250]
                     else:
@@ -645,5 +627,4 @@ def run_explanation_agent(
     except (ValueError, TypeError, KeyError) as exc:
         return _error(type(exc).__name__, str(exc), episode_id)
     except Exception as exc:
-        # Avoid exposing details from HTTP responses, credentials or patient evidence.
         return _error("LLMRequestError", f"LLM request failed ({type(exc).__name__})", episode_id)

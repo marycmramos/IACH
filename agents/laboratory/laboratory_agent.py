@@ -3,7 +3,6 @@
 Os testes locais do notebook não são executados ao importar este módulo.
 """
 
-# 1. Configuração IAedu e funções partilhadas
 import os, json, uuid, re, math
 from pathlib import Path
 from typing import Literal
@@ -12,8 +11,6 @@ import requests
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
 
-# Procura .env na pasta do notebook ou em pastas superiores.
-# Caminho absoluto para a raiz do projeto, independentemente do diretório atual.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=True)
 API_ENDPOINT = os.getenv("IAEDU_API_ENDPOINT", "").strip()
@@ -48,7 +45,7 @@ def clean_record(record):
 def numeric(value):
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
             and math.isfinite(float(value)))
-# 2. Carregamento e verificação dos dados
+    
 LAB_DATA_PATH = locate_csv("lab_agent_data.csv")
 LAB_RAW_PATH = locate_csv("lab_agent_raw.csv")
 lab_df = pd.read_csv(LAB_DATA_PATH)
@@ -67,7 +64,7 @@ lab_df = lab_df.set_index("patientunitstayid", drop=False)
 lab_raw_df = lab_raw_df.sort_values(["patientunitstayid", "labname", "labresultoffset"])
 print("Lab agregado:", lab_df.shape, "|", LAB_DATA_PATH)
 print("Lab temporal:", lab_raw_df.shape, "|", LAB_RAW_PATH)
-# 3. Contratos de saída estruturada
+
 class LabFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
     variable: str
@@ -89,14 +86,12 @@ class LabRunState(BaseModel):
     patterns: list[dict] = Field(default_factory=list)
     agent_output: LabAgentOutput | None = None
     error_message: str | None = None
-# 4. Ferramentas determinísticas
+
 def get_lab_data(patientunitstayid: int) -> dict:
-    """Consulta estatísticas laboratoriais de um internamento."""
     if patientunitstayid not in lab_df.index:
         return {"error": f"Patient {patientunitstayid} not found."}
     return clean_record(lab_df.loc[patientunitstayid].to_dict())
 
-# Intervalos ilustrativos, NÃO certificados para estes CSVs.
 LAB_REFERENCE_RANGES = {
     "BUN": (7., 20., "PROVISIONAL_BUN_MG_DL"),
     "creatinine": (0.6, 1.3, "PROVISIONAL_CREATININE_MG_DL"),
@@ -104,7 +99,7 @@ LAB_REFERENCE_RANGES = {
     "potassium": (3.5, 5.0, "PROVISIONAL_POTASSIUM_MMOL_L"),
     "sodium": (135., 145., "PROVISIONAL_SODIUM_MMOL_L"),
 }
-LAB_RANGES_VALIDATED = False  # confirmar unidades + limites locais antes de habilitar flags
+LAB_RANGES_VALIDATED = False
 
 def evaluate_lab_ranges(patient_data: dict) -> list[dict]:
     evaluations = []
@@ -147,7 +142,6 @@ def analyse_lab_patterns(patient_id: int, patient_data: dict) -> list[dict]:
         if vals.empty:
             continue
 
-        # Ensure numeric values
         vals["labresultoffset"] = pd.to_numeric(
             vals["labresultoffset"], errors="coerce"
         )
@@ -160,7 +154,6 @@ def analyse_lab_patterns(patient_id: int, patient_data: dict) -> list[dict]:
         if vals.empty:
             continue
 
-        # Count timestamps containing multiple measurements
         grouped = vals.groupby("labresultoffset")["labresult"]
 
         counts = grouped.size()
@@ -171,7 +164,6 @@ def analyse_lab_patterns(patient_id: int, patient_data: dict) -> list[dict]:
             (distinct_values > 1).sum()
         )
 
-        # Average measurements recorded at the same minute
         timeline = (
             grouped.mean()
             .reset_index()
@@ -183,7 +175,6 @@ def analyse_lab_patterns(patient_id: int, patient_data: dict) -> list[dict]:
         first = float(timeline.iloc[0]["labresult"])
         last = float(timeline.iloc[-1]["labresult"])
 
-        # One timepoint is not sufficient to assess change
         if n_timepoints < 2:
             change = None
             change_status = "insufficient_timepoints"
@@ -228,10 +219,7 @@ def analyse_lab_patterns(patient_id: int, patient_data: dict) -> list[dict]:
         })
 
     return patterns
-# 5. Cliente IAedu e validação das respostas
-# IAedu comunica por eventos de streaming (SSE). Não enviar informações identificáveis.
 def ask_iaedu(message: str) -> str:
-    """Envia uma mensagem à IAedu e interpreta o streaming."""
 
     headers = {"x-api-key": API_KEY}
 
@@ -265,11 +253,9 @@ def ask_iaedu(message: str) -> str:
                 else raw.decode("utf-8", errors="replace")
             ).strip()
 
-            # Ignorar metadados SSE
             if line.startswith(":") or line.startswith("event:"):
                 continue
 
-            # Aceitar JSON direto e SSE com prefixo data:
             if line.startswith("data:"):
                 line = line[5:].strip()
 
@@ -350,7 +336,7 @@ def validated_selection(output, patient_id, evaluations):
             raise ValueError(f"Finding não corresponde aos dados: {finding.variable}")
     if output.status == "insufficient_data" and output.findings:
         raise ValueError("insufficient_data não pode conter findings.")
-# 6. Execução do agente
+
 def run_lab_agent(patient_id: int) -> LabRunState:
     patient = get_lab_data(patient_id)
     if "error" in patient:
@@ -386,7 +372,6 @@ Required shape: {json.dumps({'patient_id': patient_id, 'status': 'success', 'fin
         state.agent_output = output
         state.status = output.status
     except (requests.RequestException, ValidationError, ValueError, RuntimeError) as exc:
-        # Guardar dados determinísticos para o Orchestrator, mas nunca aceitar saída LLM inválida.
         state.status = "error"
         state.error_message = f"{type(exc).__name__}: {str(exc)[:350]}"
         state.agent_output = LabAgentOutput(patient_id=patient_id, status="error", findings=[])

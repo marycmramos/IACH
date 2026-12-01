@@ -90,7 +90,6 @@ def audit_attempts(base):
         cases = data.get('episodes', [])
         rate_limit_files = 0
         for f in (p.parent / 'patients').rglob('*.json'):
-            # Count files containing the explicit message, not requests; copies may repeat errors.
             if 'rate limit reached (429)' in f.read_text(encoding='utf-8-sig').lower():
                 rate_limit_files += 1
         rows.append({'run_id': p.parent.name, 'manifest_episodes': len(cases),
@@ -203,7 +202,6 @@ def consolidate(root, pilot, expansion, out, review_out):
               'pilot_rated_counts':{a:len(v) for a,v in pilot_scores.items()},
               'selected_runs':[pilot,expansion],
               'note':'Pilot and one final full expansion attempt selected by run, not report quality. Earlier retries archived separately. C may be unapproved. No scores imputed; pilot ratings were assigned by an LLM.'}
-    # Audit only selected matched trios; preserve all other technical rows separately.
     checks = ('sections_ok','mortality_ok','shap_units_ok','imputation_disclosed','apache_ok')
     summary_rows=[]
     for a in ARMS:
@@ -235,8 +233,6 @@ def consolidate(root, pilot, expansion, out, review_out):
         write_csv(out/'critic_pilot_rounds.csv',rounds,list(rounds[0]))
     make_figures(out,counts,counts['pilot_qualitative_means'],rounds,root/'ml_model'/'results'/'calibration_bins_24h.csv')
 
-    # New scoring packet with globally unique IDs; carry forward prior pilot scores only.
-    # Do not silently overwrite any existing qualitative work.
     if review_out.exists() and any(review_out.iterdir()):
         print(f'Review packet preserved (already exists): {review_out}')
     else:

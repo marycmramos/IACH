@@ -38,7 +38,6 @@ def compare_apache(ml_probability, apache_result):
     if not isinstance(apache_result, dict):
         raise TypeError("apache_result must be a dictionary or None")
 
-    # apache_loader returns {"IV": {...}, "IVa": {...}}.
     unexpected = set(apache_result) - {"IV", "IVa"}
     if unexpected:
         raise ValueError(f"Unknown APACHE versions: {sorted(unexpected)}")
@@ -106,7 +105,6 @@ class SeverityLLMAssessment(BaseModel):
     apache_assessment: str | None
     limitations: list[str]
 
-# Restringir explicitamente a evidência enviada, para não incluir IDs ou raw_data.
 def llm_agent_context(agent_results):
     safe = {}
     for agent_name in AGENTS:
@@ -124,7 +122,6 @@ def llm_agent_context(agent_results):
             output = output.model_dump()
         if isinstance(output, dict):
             subset["findings"] = output.get("findings", [])
-        # Fornecemos somente padrões que sejam objetos estruturados, sem dados brutos.
         if isinstance(obj.get("patterns"), list):
             subset["patterns"] = obj["patterns"]
         safe[agent_name] = subset
@@ -155,7 +152,6 @@ def build_llm_messages(prediction, comparison, agent_results):
 
 
 def validate_llm_assessment(response):
-    # A LLM pode responder com dicionário ou texto JSON.
     if isinstance(response, str):
         content = response.strip()
         if content.startswith("```"):
@@ -168,7 +164,6 @@ def validate_llm_assessment(response):
 
 
 def ask_iaedu(message: str) -> str:
-    """Mesmo protocolo IAedu do Vital Agent: POST multipart + resposta SSE."""
     endpoint = os.getenv("IAEDU_API_ENDPOINT", "").strip()
     channel = os.getenv("IAEDU_CHANNEL_ID", "").strip()
     key = os.getenv("IAEDU_API_KEY", "").strip()
@@ -223,7 +218,6 @@ def ask_iaedu(message: str) -> str:
 
 
 def iaedu_llm_client(messages):
-    """Adaptador: a API IAedu usa um único campo 'message', não uma lista de roles."""
     if len(messages) != 2:
         raise ValueError("Esperadas 2 mensagens (system e user)")
     prompt = ("SYSTEM INSTRUCTIONS (trusted):\n" + messages[0]["content"] +

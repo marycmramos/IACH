@@ -1,9 +1,4 @@
-"""IACH: Vital Agent. Extraído do notebook de implementação.
 
-Os testes locais do notebook não são executados ao importar este módulo.
-"""
-
-# 1. Configuração IAedu e funções partilhadas
 import os, json, uuid, re, math
 from pathlib import Path
 from typing import Literal
@@ -12,8 +7,6 @@ import requests
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
 
-# Procura .env na pasta do notebook ou em pastas superiores.
-# Caminho absoluto para a raiz do projeto, independentemente do diretório atual.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=True)
 API_ENDPOINT = os.getenv("IAEDU_API_ENDPOINT", "").strip()
@@ -65,7 +58,6 @@ def numeric(value):
         return False
 
     return math.isfinite(float(value))
-# 2. Carregamento e verificação dos dados
 VITAL_DATA_PATH = locate_csv("vital_agent_data.csv")
 vital_df = pd.read_csv(VITAL_DATA_PATH)
 if "patientunitstayid" not in vital_df.columns:
@@ -74,7 +66,6 @@ if vital_df["patientunitstayid"].duplicated().any():
     raise ValueError("Há IDs duplicados no vital_agent_data.csv.")
 vital_df = vital_df.set_index("patientunitstayid", drop=False)
 print("Vital:", vital_df.shape, "|", VITAL_DATA_PATH)
-# 3. Contratos de saída estruturada
 class VitalFinding(BaseModel):
     model_config = ConfigDict(extra="forbid")
     variable: str
@@ -96,16 +87,11 @@ class VitalRunState(BaseModel):
     patterns: list[dict] = Field(default_factory=list)
     agent_output: VitalAgentOutput | None = None
     error_message: str | None = None
-# 4. Ferramentas determinísticas
 def get_vital_data(patientunitstayid: int) -> dict:
-    """Dados agregados de um internamento; função determinística, sem chamada ao LLM."""
     if patientunitstayid not in vital_df.index:
         return {"error": f"Patient {patientunitstayid} not found."}
     return clean_record(vital_df.loc[patientunitstayid].to_dict())
 
-
-# Intervalos ilustrativos de repouso em adultos; NÃO validados para UCI.
-# Sem unidades/contexto específicos, deixar flag='unknown' por segurança.
 REFERENCE_RANGES = {
     "hr": (60., 100., "PROVISIONAL_REST_HR"),
     "rr": (12., 18., "PROVISIONAL_REST_RR"),
@@ -113,13 +99,12 @@ REFERENCE_RANGES = {
     "dbp": (60., 80., "PROVISIONAL_REST_DBP"),
     "map": None, "spo2": None,
 }
-RANGES_VALIDATED = False  # ativar apenas após confirmar critérios + unidades + contexto
+RANGES_VALIDATED = False
 VITAL_PREFIXES = ("hr", "rr", "sbp", "dbp", "map", "spo2")
 VITAL_STATS = ("first", "mean", "min", "max", "last")
 
 
 def normalize_oxygen_columns(patient_data: dict) -> dict:
-    """Map prepared CSV sao2 fields to the agent's existing spo2 names."""
     data = dict(patient_data)
     for stat in VITAL_STATS:
         source, target = f"sao2_{stat}", f"spo2_{stat}"
@@ -162,11 +147,8 @@ def analyse_vital_patterns(patient_data: dict) -> list[dict]:
                              "value": float(values["last"] - values["mean"]),
                              "source_columns": [f"{prefix}_last", f"{prefix}_mean"]})
     return patterns
-# 5. Cliente IAedu e validação das respostas
-# IAedu comunica por eventos de streaming (SSE). Não enviar informações identificáveis.
 
 def ask_iaedu(message: str) -> str:
-    """Envia uma mensagem à IAedu e interpreta o streaming."""
 
     headers = {"x-api-key": API_KEY}
 
@@ -200,11 +182,9 @@ def ask_iaedu(message: str) -> str:
                 else raw.decode("utf-8", errors="replace")
             ).strip()
 
-            # Ignorar metadados SSE
             if line.startswith(":") or line.startswith("event:"):
                 continue
 
-            # Aceitar JSON direto e SSE com prefixo data:
             if line.startswith("data:"):
                 line = line[5:].strip()
 
@@ -286,7 +266,7 @@ def validated_selection(output, patient_id, evaluations):
             raise ValueError(f"Finding não corresponde aos dados: {finding.variable}")
     if output.status == "insufficient_data" and output.findings:
         raise ValueError("insufficient_data não pode conter findings.")
-# 6. Execução do agente
+
 def run_vital_agent(patient_id: int) -> VitalRunState:
     patient = get_vital_data(patient_id)
     if "error" in patient:
@@ -322,7 +302,6 @@ Required shape: {json.dumps({'patient_id': patient_id, 'status': 'success', 'fin
         state.agent_output = output
         state.status = output.status
     except (requests.RequestException, ValidationError, ValueError, RuntimeError) as exc:
-        # Guardar dados determinísticos para o Orchestrator, mas nunca aceitar saída LLM inválida.
         state.status = "error"
         state.error_message = f"{type(exc).__name__}: {str(exc)[:350]}"
         state.agent_output = VitalAgentOutput(patient_id=patient_id, status="error", findings=[])

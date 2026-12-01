@@ -1,4 +1,4 @@
-"""IACH — Single-Agent Baseline (no specialized agent interpretations).
+"""IACH: Single-Agent Baseline (no specialized agent interpretations).
 
 Run from project root:
     python -m agents.single_agent.single_agent 176730
@@ -132,7 +132,6 @@ def _payload(patient_id: int, severity_result: dict | None = None) -> tuple[dict
     from agents.clinical import clinical_agent as clinical
 
     severity = deepcopy(severity_result) if severity_result is not None else _load_severity(patient_id)
-    # Use the same numerical validation as the multi-agent explanation.
     severity, _, _ = _sources({"patientunitstayid": patient_id, "severity_result": severity})
     data = {name: _read_episode_row(path, patient_id) for name, path in SOURCE_FILES.items()}
     v = vital.normalize_oxygen_columns(data["vital_signs"])
@@ -171,11 +170,6 @@ def run_single_agent(
     max_attempts: int = 3,
     *, severity_result: dict | None = None,
 ) -> dict:
-    """Call ONE LLM, retrying only invalid formatted/grounding responses.
-
-    Transport errors such as HTTP 429 fail immediately (no retry storm).
-    Returns a structured result; does not modify multi-agent outputs.
-    """
     if isinstance(patient_id, bool) or not isinstance(patient_id, int) or patient_id <= 0:
         raise ValueError("patient_id must be a positive integer")
     if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:

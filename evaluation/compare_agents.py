@@ -49,14 +49,8 @@ STAT_NAMES = {
 
 
 def _feature_mentioned(feature: str, text: str) -> bool:
-    """Count canonical feature IDs or contiguous natural-language equivalents.
-
-    This is lexical coverage, NOT semantic grounding or a clinical quality score.
-    Unknown features only match their canonical ID; aliases remain conservative.
-    """
     if not isinstance(feature, str) or not isinstance(text, str) or not feature:
         return False
-    # Full canonical token (e.g. sbp_last). Avoid substring matches.
     if re.search(r"(?<!\w)" + re.escape(feature) + r"(?!\w)", text, re.IGNORECASE):
         return True
     base, separator, stat = feature.lower().rpartition("_")
@@ -92,7 +86,6 @@ def _read_result(patient_id: str, name: str) -> dict | None:
 
 
 def _splits() -> dict[str, str]:
-    """Map episode IDs to split via unique patient ID, preserving group split."""
     split_path = ROOT / "ml_model" / "results" / "split_24h.json"
     features_path = ROOT / "ml_model" / "ml_features_24h.csv"
     if not split_path.is_file() or not features_path.is_file():
@@ -124,7 +117,6 @@ def _expected_pct(probability: float) -> str:
 
 
 def _inspect(result: dict, severity: dict) -> dict:
-    """Evaluate both architectures with exactly the same technical checks."""
     report = result.get("explanation") or {}
     issues = []
     if not isinstance(report, dict):
@@ -171,7 +163,6 @@ def _inspect(result: dict, severity: dict) -> dict:
             val = ver.get("apache_probability")
             if not isinstance(val, (int, float)) or not math.isfinite(val) or _expected_pct(val) not in overall:
                 apache_ok = False
-            # IV should not be mistaken for IVa: verify each version name appears.
             label_re = r"\bapache\s*iv\s*a\b" if key == "IVa" else r"\bapache\s*iv\b(?!\s*a)"
             if not re.search(label_re, overall_text):
                 apache_ok = False
@@ -195,12 +186,6 @@ def _inspect(result: dict, severity: dict) -> dict:
 
 
 def _critic_and_cycle(patient_id: str) -> tuple[dict | None, dict | None, str]:
-    """Read the CURRENT Critic result, state and saved revision rounds.
-
-    Approvals are NOT normal agent 'success' values. A valid C arm requires
-    a matching approved critic, an approved review cycle, and matching round
-    history, avoiding stale approvals from earlier runs.
-    """
     folder = PATIENTS / patient_id
     try:
         wrapped = json.loads((folder / "critic.json").read_text(encoding="utf-8"))
@@ -269,7 +254,6 @@ def compare(patient_id: str, split: str) -> list[dict]:
     except ValueError as exc:
         print(f"[SKIP] {patient_id}: {exc}")
         return []
-    # Ensure that the saved C report is the one approved in the current cycle.
     history = ROOT / cycle["history_path"] / f"round_{len(cycle['history'])-1:02d}.json"
     try:
         last_round = json.loads(history.read_text(encoding="utf-8"))

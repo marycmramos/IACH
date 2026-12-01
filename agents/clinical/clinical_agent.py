@@ -3,7 +3,6 @@
 Os testes locais do notebook não são executados ao importar este módulo.
 """
 
-# 1. Configuração IAedu e funções partilhadas
 import os, json, uuid, re, math
 from pathlib import Path
 from typing import Literal
@@ -12,8 +11,6 @@ import requests
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
 
-# Procura .env na pasta do notebook ou em pastas superiores.
-# Caminho absoluto para a raiz do projeto, independentemente do diretório atual.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=True)
 API_ENDPOINT = os.getenv("IAEDU_API_ENDPOINT", "").strip()
@@ -80,7 +77,7 @@ def parse_list_field(value):
         for item in value.split(";")
         if item.strip()
     ]
-# 2. Carregamento e verificação dos dados
+    
 CLINICAL_DATA_PATH = locate_csv("clinical_agent_data.csv")
 clinical_df = pd.read_csv(CLINICAL_DATA_PATH)
 CLINICAL_COLUMNS = ("age","gender","unit_type","admission_source","admission_diagnosis","diagnoses_0_24h","past_history")
@@ -169,8 +166,6 @@ class ClinicalRunState(BaseModel):
         str | None
     ) = None
     
-
-# 4. Ferramentas determinísticas
 def get_clinical_data(
     patientunitstayid: int
 ) -> dict:
@@ -326,12 +321,12 @@ def build_clinical_evidence(
 
 
     return evidence
-# 5. Cliente IAedu e validação das respostas
+
+# Cliente IAedu e validação das respostas
 # IAedu comunica por eventos de streaming (SSE).
 # Não enviar informações identificáveis.
 
 def ask_iaedu(message: str) -> str:
-    """Envia uma mensagem à IAedu e interpreta o streaming."""
 
     headers = {"x-api-key": API_KEY}
 
@@ -365,11 +360,9 @@ def ask_iaedu(message: str) -> str:
                 else raw.decode("utf-8", errors="replace")
             ).strip()
 
-            # Ignorar metadados SSE
             if line.startswith(":") or line.startswith("event:"):
                 continue
 
-            # Aceitar JSON direto e SSE com prefixo data:
             if line.startswith("data:"):
                 line = line[5:].strip()
 
@@ -518,7 +511,7 @@ def validated_selection(
             "insufficient_data não pode "
             "conter findings."
         )
-# 6. Execução do agente
+
 def run_clinical_agent(
     patient_id: int
 ) -> ClinicalRunState:
@@ -674,10 +667,6 @@ Required shape:
         RuntimeError
     ) as exc:
 
-        # Guardar dados determinísticos para o
-        # Orchestrator, mas nunca aceitar saída
-        # LLM inválida.
-
         state.status = "error"
 
         state.error_message = (
@@ -692,6 +681,5 @@ Required shape:
                 findings=[]
             )
         )
-
 
     return state

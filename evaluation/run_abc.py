@@ -20,7 +20,6 @@ CRITERIA = ('factual_consistency', 'shap_alignment', 'completeness', 'clarity', 
 
 
 def same_prediction_evidence(result: dict, severity: dict) -> bool:
-    """Check the complete saved numerical metadata, not just narrative mentions."""
     def canonical(obj):
         data = deepcopy({key: obj.get(key) for key in
                          ('mortality_prediction', 'shap_explanation', 'apache_comparison')})
@@ -39,7 +38,6 @@ def write_csv(path, rows, fields):
 
 
 def export_review(run, reports, seed):
-    """Separate report texts from the architecture key for blinded team scoring."""
     items = list(reports)
     Random(seed).shuffle(items)
     texts, key, scores = [], [], []
@@ -56,7 +54,6 @@ def export_review(run, reports, seed):
 
 
 def numerical_reference(pid):
-    """Keep the baseline executable even if specialized LLM stages fail."""
     from agents.severity.severity_agent import run_severity_agent
     from agents.severity.apache_loader import load_apache
     try:
@@ -97,7 +94,7 @@ def run_experiment(ids, max_revisions=2, seed=42):
                 record['critic_status'] = (state.get('critic') or {}).get('status')
                 record['revisions_used'] = cycle.get('revisions_used')
                 record['C'] = 'approved' if state.get('status') == 'success' and record['critic_status'] == 'approved' else 'not_approved_or_incomplete'
-                # B is captured before Critic is invoked (even if review fails).
+
                 initial = folder / 'explanation_B.json'
                 if initial.is_file():
                     record['B'] = json.loads(initial.read_text(encoding='utf-8'))['result'].get('status')
@@ -133,8 +130,6 @@ def run_experiment(ids, max_revisions=2, seed=42):
                             reports.append({'episode_id': pid, 'architecture': arm,
                                             'generation_status': record[arm], 'report': obj['explanation']})
                     record['all_three_numerical_evidence_matches'] = len(evidence_checks) == 3 and all(evidence_checks)
-                # Existing audit is restricted to complete approved trios. The separate
-                # manifest and all-available audit retain failures and unapproved reports.
                 if record.get('all_three_numerical_evidence_matches'):
                     case_rows = audit.compare(str(pid), 'test')
                     approved_rows.extend(case_rows)

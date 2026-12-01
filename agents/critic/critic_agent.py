@@ -249,7 +249,6 @@ def deterministic_checks(severity, explanation):
         name = feature.get('feature', '')
         if not isinstance(name, str) or not name:
             continue
-        # e.g. "measured BUN_max was 21", "BUN_max was measured at 21".
         pattern = re.compile(
             rf'\b(?:measured|observed)\s+{re.escape(name)}\b|'
             rf'\b{re.escape(name)}\b\s+(?:was\s+)?(?:measured|observed)\b', re.I)
@@ -382,8 +381,6 @@ def _semantic_issue_key(item, severity):
     evidence = item.evidence.casefold()
     details = f'{reason} {evidence}'
 
-    # Risk: only XGBoost/model ICU-mortality claims, not APACHE estimates or
-    # generic percentages. Both the claim and evidence must identify the target.
     model_target = bool(re.search(r'\bxgboost\b|\bmodel\b', claim))
     mortality_target = bool(re.search(r'\bmortality\b|\brisk\b', claim))
     mentions_percentage = bool(re.search(r'\d+(?:[.,]\d+)?\s*%', claim))

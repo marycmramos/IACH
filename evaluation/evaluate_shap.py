@@ -27,7 +27,6 @@ import matplotlib.pyplot as plt
 import shap
 from scipy.special import expit
 
-# Caminhos do projeto
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -41,16 +40,13 @@ TOP_N = 15
 
 
 def calculate_shap(pipeline, X, features):
-    """Calcula TreeSHAP para as 53 features originais."""
 
     preprocess = pipeline.named_steps["preprocess"]
     model = pipeline.named_steps["xgboost"]
 
-    # Aplicar o preprocessing já ajustado no treino
     transformed = preprocess.transform(X)
     transformed_names = preprocess.get_feature_names_out()
 
-    # Contribuições SHAP em log-odds
     contributions = model.get_booster().predict(
         xgb.DMatrix(transformed),
         pred_contribs=True
@@ -59,7 +55,6 @@ def calculate_shap(pipeline, X, features):
     shap_encoded = contributions[:, :-1]
     base_values = contributions[:, -1]
 
-    # Agrupar as colunas one-hot nas features originais
     shap_grouped = np.zeros((len(X), len(features)))
 
     feature_indices = {
@@ -72,8 +67,6 @@ def calculate_shap(pipeline, X, features):
 
         shap_grouped[:, i] += shap_encoded[:, j]
 
-    # Confirmar que os valores SHAP reproduzem
-    # as probabilidades previstas pelo modelo
     reconstructed = expit(
         base_values + shap_grouped.sum(axis=1)
     )
@@ -91,7 +84,6 @@ def calculate_shap(pipeline, X, features):
 
 
 def plot_global(shap_values, features):
-    """Gráfico das contribuições SHAP médias absolutas."""
 
     importance = np.abs(shap_values).mean(axis=0)
 
@@ -137,15 +129,10 @@ def plot_local(
     shap_values, base_values, predicted,
     X, features
 ):
-    """Waterfall para o episódio de maior risco previsto."""
-
-    # Escolher um caso ilustrativo sem consultar
-    # o outcome real do paciente
     idx = int(np.argmax(predicted))
 
     row = X.iloc[idx]
 
-    # Valores originais, antes do preprocessing
     original_values = row[features].to_numpy(
         dtype=object
     )
