@@ -1,0 +1,41 @@
+{
+  "requested_episodes": 15,
+  "paired_episodes": 7,
+  "paired_episode_ids": [
+    "141765",
+    "1694608",
+    "176730",
+    "2588265",
+    "1532382",
+    "1323983",
+    "1724218"
+  ],
+  "reports": {
+    "A": 8,
+    "B": 8,
+    "C": 8
+  },
+  "paired_critic_approved": 6,
+  "critic_approved_all_requested": 6,
+  "pilot_qualitative_means": {
+    "A": 9,
+    "B": 7.333333333333333,
+    "C": 8.333333333333334
+  },
+  "pilot_rated_counts": {
+    "A": 3,
+    "B": 3,
+    "C": 3
+  },
+  "selected_runs": [
+    "20261201T122928Z_1b38da41",
+    "20261201T131152Z_8774f97e"
+  ],
+  "note": "Pilot and one final full expansion attempt selected by run, not report quality. Earlier retries archived separately. C may be unapproved. No scores imputed; pilot ratings were assigned by an LLM.",
+  "saved_human_review_sessions": {
+    "total": 7,
+    "approved": 1,
+    "pending": 6,
+    "sessions_with_completed_human_revisions": 0
+  }
+}

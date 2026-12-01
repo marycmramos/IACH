@@ -1,0 +1,4 @@
+round,critical,major,minor,critic_status
+0,0,1,2,needs_revision
+1,0,0,1,needs_revision
+2,0,0,2,needs_revision

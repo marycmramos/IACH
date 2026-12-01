@@ -1,0 +1,18 @@
+{
+  "tests_passed": 522,
+  "tests_failed": 0,
+  "controlled_scenarios_passed": 11,
+  "controlled_scenarios_total": 11,
+  "coverage_previously_used_scope": {
+    "statements": 3405,
+    "missed": 315,
+    "rounded_percent": 91
+  },
+  "coverage_all_evaluation_scope": {
+    "statements": 3916,
+    "missed": 673,
+    "rounded_percent": 83
+  },
+  "environment": "isolated Linux Python 3.13.5, dummy IAedu credentials",
+  "note": "No live API calls; scope differs between coverage totals."
+}
