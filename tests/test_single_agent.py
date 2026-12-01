@@ -198,3 +198,95 @@ def test_severity_patient_mismatch_is_rejected(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="mismatched"):
         sa._load_severity(PATIENT_ID)
+
+
+def test_payload_matches_deterministic_evidence(monkeypatch):
+    from agents.vital import vital_agent as vital
+    from agents.laboratory import laboratory_agent as lab
+    from agents.clinical import clinical_agent as clinical
+    sources = {
+        sa.SOURCE_FILES['vital_signs']: {'sao2_min': 90., 'sao2_max': 98., 'temp_mean': 37., 'hr_mean': 80.},
+        sa.SOURCE_FILES['laboratory']: {'BUN_last': 12., 'unknown': 1},
+        sa.SOURCE_FILES['clinical']: {'age': 72, 'past_history': 'a; b'},
+    }
+    monkeypatch.setattr(sa, '_read_episode_row', lambda path, pid: sources[path])
+    monkeypatch.setattr(lab, 'analyse_lab_patterns', lambda pid, data: [{'variable': 'BUN'}])
+    evidence, severity = sa._payload(PATIENT_ID, severity_fixture())
+    v = evidence['clinical_data']['vital_signs']
+    assert v['measurements']['spo2_min'] == 90.
+    assert 'temp_mean' not in v['measurements']
+    assert v['evaluations'] == vital.evaluate_vital_ranges(v['measurements'])
+    assert v['patterns'] == vital.analyse_vital_patterns(v['measurements'])
+    assert evidence['clinical_data']['laboratory']['patterns'] == [{'variable': 'BUN'}]
+    assert {'category': 'past_history', 'value': 'b'} in evidence['clinical_data']['clinical']['facts']
+    assert severity['mortality_prediction'] == severity_fixture()['mortality_prediction']
+    assert 'agent_context' not in evidence
+
+
+@pytest.mark.parametrize('bad', [True, 0, -1, 1.5])
+def test_invalid_attempts(bad):
+    with pytest.raises(ValueError, match='max_attempts'):
+        sa.run_single_agent(PATIENT_ID, max_attempts=bad)
+
+
+def test_duplicate_episode_rows(tmp_path):
+    path = tmp_path / 'duplicate.csv'
+    pd.DataFrame([{'patientunitstayid': PATIENT_ID}] * 2).to_csv(path, index=False)
+    with pytest.raises(ValueError, match='found 2'):
+        sa._read_episode_row(path, PATIENT_ID)
+
+
+def test_explicit_severity_validation_blocks_llm():
+    sev = severity_fixture()
+    sev['mortality_prediction']['probability'] = 1.2
+    result = sa.run_single_agent(PATIENT_ID, severity_result=sev, llm_client=lambda _: pytest.fail('LLM called'))
+    assert result['status'] == 'error'
+
+
+def test_read_missing_csv_and_missing_id_column(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        sa._read_episode_row(tmp_path / 'missing.csv', PATIENT_ID)
+    path = tmp_path / 'bad.csv'
+    path.write_text('age\n72\n')
+    with pytest.raises(ValueError, match='patientunitstayid'):
+        sa._read_episode_row(path, PATIENT_ID)
+
+
+@pytest.mark.parametrize('bad', [True, -0.1, 1.1, float('inf'), '0.2'])
+def test_invalid_saved_probability(tmp_path, monkeypatch, bad):
+    monkeypatch.setattr(sa, 'ROOT', tmp_path)
+    folder = tmp_path / 'outputs' / 'patients' / str(PATIENT_ID)
+    folder.mkdir(parents=True)
+    sev = severity_fixture(); sev['mortality_prediction']['probability'] = bad
+    (folder / 'severity.json').write_text(json.dumps({'result': sev}))
+    with pytest.raises(ValueError, match='Invalid XGBoost'):
+        sa._load_severity(PATIENT_ID)
+
+
+def test_missing_saved_severity(tmp_path, monkeypatch):
+    monkeypatch.setattr(sa, 'ROOT', tmp_path)
+    with pytest.raises(FileNotFoundError):
+        sa._load_severity(PATIENT_ID)
+
+
+def test_main_offline_does_not_save_or_call_api(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(sa, 'ROOT', tmp_path)
+    monkeypatch.setattr(sa, '_payload', lambda _: (evidence_fixture(), severity_fixture()))
+    monkeypatch.setattr(sa, 'run_single_agent', lambda *a, **k: pytest.fail('LLM invoked'))
+    monkeypatch.setattr('sys.argv', ['single_agent', str(PATIENT_ID), '--offline-test'])
+    sa.main()
+    assert json.loads(capsys.readouterr().out)['api_called'] is False
+    assert not (tmp_path / 'outputs').exists()
+
+
+def test_main_persists_success_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(sa, 'ROOT', tmp_path)
+    monkeypatch.setattr('sys.argv', ['single_agent', str(PATIENT_ID)])
+    monkeypatch.setattr(sa, 'run_single_agent', lambda _: {'status':'success','explanation':report_fixture()})
+    sa.main()
+    path = tmp_path / 'outputs' / 'patients' / str(PATIENT_ID) / 'single_agent.json'
+    saved = path.read_text()
+    assert json.loads(saved)['result']['status'] == 'success'
+    monkeypatch.setattr(sa, 'run_single_agent', lambda _: {'status':'error','error':{'type':'test','message':'failure'}})
+    sa.main()
+    assert path.read_text() == saved

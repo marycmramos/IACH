@@ -1,11 +1,5 @@
 """Offline tests for evaluation/compare_agents.py; no IAedu calls."""
-import importlib.util
-from pathlib import Path
-
-MODULE_PATH = Path(__file__).resolve().parents[1] / "evaluation" / "compare_agents.py"
-spec = importlib.util.spec_from_file_location("compare_agents", MODULE_PATH)
-ca = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ca)
+from evaluation import compare_agents as ca
 
 
 def reference():

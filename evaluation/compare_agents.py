@@ -227,7 +227,7 @@ def _critic_and_cycle(patient_id: str) -> tuple[dict | None, dict | None, str]:
     if (not isinstance(history_path, str) or not isinstance(run_id, str)
             or not run_id or ".." in Path(history_path).parts):
         return None, None, "invalid_revision_history_path"
-    expected = Path("outputs") / "patients" / patient_id / "revision_runs" / run_id
+    expected = (PATIENTS / patient_id / "revision_runs" / run_id).relative_to(ROOT)
     if Path(history_path) != expected:
         return None, None, "revision_history_mismatch"
     rounds = cycle.get("history")
