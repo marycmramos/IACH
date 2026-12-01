@@ -2,7 +2,11 @@
 import json
 
 from agents.clinical import clinical_agent as clinical
-
+from unittest.mock import Mock
+import pandas as pd
+import numpy as np
+import requests
+import pytest
 
 def test_clinical_missing_patient():
     result = clinical.run_clinical_agent(999999999)
@@ -38,14 +42,6 @@ def test_clinical_rejects_invented_finding(monkeypatch):
         pytest.skip("Paciente sem evidência; não chama IAedu")
     assert result.status == "error"
     assert result.agent_output.findings == []
-
-# Additional offline tests using synthetic evidence.
-from unittest.mock import Mock
-import pandas as pd
-import numpy as np
-import requests
-import pytest
-
 
 agent = clinical
 DATAFRAME = "clinical_df"

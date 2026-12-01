@@ -46,8 +46,6 @@ def isolated(monkeypatch, tmp_path):
 
     monkeypatch.setattr(orch, "execute_agent", run_agent)
     monkeypatch.setattr(orch, "load_ml_features", ml_features)
-    # The current orchestrator imports these inside run_orchestrator().
-    # Mock modules so the unit tests never import real LLM/model code.
     fake_severity = types.ModuleType("agents.severity.severity_agent")
     fake_severity.run_severity_agent = severity_agent
     fake_apache = types.ModuleType("agents.severity.apache_loader")
@@ -83,7 +81,6 @@ def isolated(monkeypatch, tmp_path):
     fake_critic.run_critic_agent = critic_agent
     monkeypatch.setitem(sys.modules, "agents.explanation.explanation_agent", fake_explanation)
     monkeypatch.setitem(sys.modules, "agents.critic.critic_agent", fake_critic)
-    # Compatibility with the earlier root-level import, if still present locally.
     monkeypatch.setitem(sys.modules, "apache_loader", fake_apache)
     return calls
 
@@ -179,9 +176,6 @@ def test_severity_failure_is_reported_in_state(isolated, monkeypatch):
 def test_bad_patient_id(isolated, bad_id):
     with pytest.raises(ValueError):
         orch.run_orchestrator(bad_id)
-
-
-# Additional focused tests for feature extraction, cache invalidation and error handling.
 
 def test_load_ml_features_uses_only_expected_columns(tmp_path, monkeypatch):
     import pandas as pd
@@ -342,8 +336,6 @@ def test_explanation_mutation_cannot_change_severity_used_by_critic(isolated, mo
     assert state["status"] == "success"
     assert "shap_explanation" not in state["severity"]
     assert "shap_explanation" not in isolated["critic"][0]["severity_result"]
-
-# Critic-driven review loop: all model calls are mocked.
 
 def _install_review_fakes(isolated, monkeypatch, critic_statuses, revision_failure=False, unchanged=False):
     explanation_mod = sys.modules["agents.explanation.explanation_agent"]

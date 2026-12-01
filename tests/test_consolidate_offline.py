@@ -34,7 +34,6 @@ def make_run(root, name, cases, rated=False):
 def test_consolidation_keeps_unapproved_and_missing_scores(tmp_path):
     make_run(tmp_path,'pilot',{1:'ABC'},rated=True)
     make_run(tmp_path,'expansion',{2:'ABC',3:'A'})
-    # An earlier retry must not be pooled with the selected attempts.
     make_run(tmp_path,'retry',{2:'ABC'})
     out=tmp_path/'summary'; review=tmp_path/'review'
     result=co.consolidate(tmp_path,'pilot','expansion',out,review)

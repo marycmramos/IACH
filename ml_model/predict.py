@@ -30,7 +30,6 @@ TOP_N = 10
 
 @lru_cache(maxsize=1)
 def load_model():
-    """Carrega o modelo uma única vez e reutiliza-o."""
     if not MODEL_PATH.is_file():
         raise FileNotFoundError(f"Modelo não encontrado: {MODEL_PATH}")
 
@@ -53,7 +52,6 @@ def load_model():
     return pipeline, features
 
 def prepare_features(values, expected_features):
-    """Valida e organiza as features na ordem utilizada no treino."""
     if not isinstance(values, dict):
         raise TypeError("As features devem ser fornecidas num dicionário.")
 
@@ -111,7 +109,6 @@ def prepare_features(values, expected_features):
     return X, missing_features
 
 def original_feature_name(transformed_name):
-    """Relaciona uma coluna transformada com a sua feature original."""
     name = str(transformed_name)
 
     for prefix in ("numeric__", "num__"):
@@ -128,7 +125,6 @@ def original_feature_name(transformed_name):
     raise ValueError(f"Feature transformada desconhecida: {name}")
 
 def explain_prediction(pipeline, X, features, missing_features):
-    """Calcula TreeSHAP e recupera os valores usados pelo modelo."""
     preprocess = pipeline.named_steps["preprocess"]
     fitted_model = pipeline.named_steps["xgboost"]
 
@@ -214,11 +210,6 @@ def explain_prediction(pipeline, X, features, missing_features):
     }
 
 def predict_mortality(features):
-    """Executa XGBoost + SHAP a partir de 53 features das primeiras 24h.
-
-    Não recebe patientunitstayid, target, dados de alta ou APACHE.
-    Não consulta o dataset e não guarda ficheiros.
-    """
     pipeline, expected_features = load_model()
 
     X, missing_features = prepare_features(features, expected_features)
@@ -259,7 +250,6 @@ def predict_mortality(features):
     }
 
 def test_with_episode(episode_id):
-    """Demonstração local com um episódio do dataset de 24h."""
     if not DATA_PATH.is_file():
         raise FileNotFoundError(f"Dataset não encontrado: {DATA_PATH}")
     data = pd.read_csv(

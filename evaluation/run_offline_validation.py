@@ -10,7 +10,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-# A mock can demonstrate routing, persistence and guards, not LLM reasoning accuracy.
 SCENARIOS=[
  ('C1','test_offline_scenarios','test_C1_wrong_mortality_is_rejected','Deterministic wrong-probability detection','Real numerical guard; semantic response mocked'),
  ('C2','test_offline_scenarios','test_C2_imputed_measurement_is_rejected','Deterministic imputation check','Real textual guard; semantic response mocked'),

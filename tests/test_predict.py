@@ -139,7 +139,6 @@ def test_unknown_transformed_name():
 
 @pytest.fixture(scope='module')
 def fitted_pipeline():
-    # Deliberately small synthetic training set, independent of the ICU dataset.
     rng = np.random.default_rng(42)
     numeric = [f for f in FEATURES if f not in p.CATEGORICAL]
     X = pd.DataFrame(rng.normal(size=(64, len(numeric))), columns=numeric)
