@@ -82,7 +82,6 @@ def session(tmp_path,monkeypatch,severity):
 def mock_critic(payload):
     def client(messages):
         if 'human_feedback' in messages[1]['content']:
-            # Simulated compliance, not a measured ability to assess feedback.
             return {'requirements':[{'requirement':'Clarify presentation','status':'satisfied',
                                      'evidence':'Supplied mock revision','suggestion':'No change needed'}],
                     'summary':'Simulated feedback review.'}

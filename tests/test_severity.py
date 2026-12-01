@@ -9,7 +9,6 @@ from agents.severity import severity_agent as severity
 
 @pytest.fixture
 def fake_prediction(monkeypatch):
-    """Replace inference with a deterministic prediction (no model file needed)."""
     prediction = {
         "mortality_probability": 0.034,
         "outcome": "icu_mortality_after_24h",
@@ -133,9 +132,6 @@ def test_invalid_severity_input():
         severity.run_severity_agent({"patientunitstayid": 141765, "features": None}, llm_client=None)
     with pytest.raises(ValueError):
         severity.run_severity_agent({"features": {}}, llm_client=None)
-
-
-# Additional cases: schema validation and IAedu SSE parsing, all offline.
 
 def _assessment():
     return {"findings": ["Observed finding"],

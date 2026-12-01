@@ -118,9 +118,6 @@ def test_fenced_llm_json_accepted():
     review = validate_llm_review('```json\n{"issues": [], "summary":"ok"}\n```')
     assert review.issues == []
 
-# Extra regression tests: different episode IDs and data completeness, deduplication,
-# missing/invalid LLM replies, and unsupported clinical claims in mock reviews.
-
 @pytest.mark.parametrize('episode_id, probability, missing', [
     (141765, 0.0342, 0),
     (222222, 0.31, 30),
@@ -229,7 +226,6 @@ def test_unsupported_claim_is_not_approved_with_mock_review(severity):
 
 
 def test_dedup_exact_live_iaedu_aliases(severity):
-    """Regression: aliases observed in the actual November IAedu response."""
     def live_style(_messages):
         return {'issues': [
             {'code': 'incorrect_probability_scale', 'category': 'factual',
@@ -280,7 +276,6 @@ def test_new_aliases_do_not_merge_distinct_imputed_features(severity):
 
 
 def test_new_live_probability_code_merges_without_alias(severity):
-    """The new IAedu code varies on each run; the target/evidence remains stable."""
     def llm(_):
         return {'issues': [{
             'code': 'INCORRECT_MORTALITY_PERCENT', 'category': 'factual',
@@ -347,13 +342,11 @@ def test_llm_issue_with_two_imputed_features_preserved(severity):
             'suggestion': 'Disclose both missing measurements.'
         }], 'summary': 'Compound assertion.'}
     result = invoke(severity, 'The measured BUN_max and BUN_last were recorded.', llm)
-    # Ambiguous multi-feature claims are preserved rather than collapsed blindly.
     assert len(result['issues']) == 2
     assert any(i['claim'].startswith('The measured BUN_max') for i in result['issues'])
 
 
 def test_treeshap_method_is_sent_to_semantic_reviewer(severity):
-    """Regression for the observed false-positive unsupported_treeshap_label."""
     def inspecting_client(messages):
         import json
         payload = json.loads(messages[1]["content"])
@@ -374,7 +367,6 @@ def test_missing_shap_method_is_not_invented(severity):
 
 from agents.critic import critic_agent as module
 
-# Additional transport regression tests: no network access.
 @pytest.fixture
 def fake_api(monkeypatch):
     monkeypatch.setenv('IAEDU_API_ENDPOINT', 'https://example.invalid/api')

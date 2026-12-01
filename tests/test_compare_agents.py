@@ -1,6 +1,6 @@
 """Offline tests for evaluation/compare_agents.py; no IAedu calls."""
 from evaluation import compare_agents as ca
-
+import json
 
 def reference():
     return {
@@ -103,9 +103,6 @@ def test_name_and_statistic_are_matched_in_both_orders():
     assert ca._feature_mentioned("BUN_max", "BUN maximum was 93")
     assert ca._feature_mentioned("rr_mean", "respiratory rate average was 20")
     assert ca._feature_mentioned("sao2_min", "lowest oxygen saturation was 72")
-
-import json
-
 
 def setup_three_arm_case(monkeypatch, tmp_path, approved=True, revisions=0):
     monkeypatch.setattr(ca, 'ROOT', tmp_path)

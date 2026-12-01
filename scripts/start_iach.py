@@ -33,7 +33,6 @@ FEATURE_LABELS = {
     "BUN_last": "last BUN (blood urea nitrogen)",
 }
 def show_critic_issues(critic: dict) -> None:
-    """Display actionable Critic feedback for the investigator."""
     issues = critic.get("issues") or []
     if not issues:
         if critic.get("status") == "approved":
@@ -60,17 +59,15 @@ def show_report(version: dict) -> None:
     print(f"\nCritic Agent status: {critic['status']}")
     show_critic_issues(critic)
 def readable_text(text: str) -> str:
-    """Presentation-only substitutions; never change source JSON values."""
     value = str(text)
     for code, description in FEATURE_LABELS.items():
         value = re.sub(r"\b" + re.escape(code) + r"\b", description, value)
-    # Round unnecessarily precise decimal numbers for narrative display only.
     return re.sub(r"(?<![\w.])(-?\d+\.\d{6,})(?![\w.])",
                   lambda match: f"{float(match.group(1)):.3f}", value)
 def show_feedback_compliance(critic: dict) -> None:
     check = critic.get("feedback_compliance")
     if not isinstance(check, dict):
-        return  # Original automatic run or older review version.
+        return
     status = check.get("status", "review_error")
     print(f"\n[CRITIC AGENT — HUMAN FEEDBACK] {status}")
     if check.get("summary"):
@@ -90,7 +87,6 @@ def _format_readable_number(value: object, decimals: int = 1) -> str:
 def _feature_name(code: str) -> str:
     return FEATURE_LABELS.get(code, code.replace("_", " "))
 def show_accessible_report(version: dict) -> None:
-    """Short plain-language view, derived from stored evidence (no model call)."""
     result = version.get("explanation") or {}
     report = result.get("explanation") or {}
     prediction = result.get("mortality_prediction") or {}
@@ -114,7 +110,6 @@ def show_accessible_report(version: dict) -> None:
               ". These estimates are not directly interchangeable with the XGBoost estimate.")
     clinical = report.get("clinical_summary") or ""
     if clinical:
-        # Keep only the first sourced sentence rather than repeating the full clinical narrative.
         context = clinical.split(". ", 1)[0].strip()
         if context and not context.endswith("."):
             context += "."
@@ -157,7 +152,6 @@ def show_accessible_report(version: dict) -> None:
     show_critic_issues(critic)
     show_feedback_compliance(critic)
 def show_technical_report(version: dict) -> None:
-    """Structured model inputs and outputs only; do not repeat the narrative."""
     result = version.get("explanation") or {}
     prediction = result.get("mortality_prediction") or {}
     print("\n--- Model Prediction (raw values) ---")
@@ -194,7 +188,6 @@ def show_technical_report(version: dict) -> None:
     show_critic_issues(critic)
     show_feedback_compliance(critic)
 def show_initial_overview(session: dict) -> None:
-    """Display a concise overview of the current patient report."""
 
     version = current_version(session)
     result = version.get("explanation") or {}
@@ -416,6 +409,7 @@ def run_review_cli(
         except (EOFError, KeyboardInterrupt):
             print("\n[EXIT] Session saved.")
             return
+
 def _patient_id(raw: str) -> int:
     try:
         value = int(raw.strip())
@@ -424,8 +418,10 @@ def _patient_id(raw: str) -> int:
     if value <= 0:
         raise ValueError("Patient ID must be a positive integer.")
     return value
+
 def _status(entry: object) -> str:
     return str(entry.get("status", "unknown")) if isinstance(entry, dict) else str(entry)
+
 def _print_pipeline_summary(state: dict) -> None:
     agents = state.get("agents") or {}
     if isinstance(agents, dict):
@@ -447,9 +443,11 @@ def _print_pipeline_summary(state: dict) -> None:
             print(f"[OK] {label} completed")
         elif status not in ("not_run", "None", "unknown"):
             print(f"[INFO] {label}: {status}")
+
 def _log_path(folder: Path) -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     return folder / "logs" / f"pipeline_{stamp}.log"
+
 def launch(patient_id: int, *, resume: bool = False, rerun: bool = False,
            reviewer: str = "researcher", verbose: bool = False) -> bool:
     from orchestration import orchestrator as orch
@@ -479,13 +477,10 @@ def launch(patient_id: int, *, resume: bool = False, rerun: bool = False,
             else:
                 log_file = _log_path(folder)
                 log_file.parent.mkdir(parents=True, exist_ok=True)
-                # Scope the redirection to the pipeline only. The interactive
-                # review must continue to use the normal terminal streams.
                 with log_file.open("w", encoding="utf-8") as stream:
                     with redirect_stdout(stream), redirect_stderr(stream):
                         state = orch.run_orchestrator(patient_id)
         except Exception as exc:
-            # Never print exception messages: API errors could contain secrets.
             print(f"[ERROR] Pipeline could not complete ({type(exc).__name__}).")
             if log_file is not None:
                 print(f"[INFO] Pipeline log: {log_file}")
@@ -506,8 +501,8 @@ def launch(patient_id: int, *, resume: bool = False, rerun: bool = False,
             print("[INFO] Verbose pipeline output was displayed above.")
     run_review_cli(patient_id, reviewer=reviewer, show_overview=True)
     return True
+
 def _patient_selection_loop(*, reviewer: str, verbose: bool) -> None:
-    """Interactive entry point; return here after a review is approved or exited."""
     while True:
         try:
             raw = input("\nPatient ID (or q to exit): ").strip()

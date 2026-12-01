@@ -36,7 +36,6 @@ def _ensure_id(patient_id: int) -> None:
 
 
 def _folder(patient_id: int) -> Path:
-    # Avoid the side effect of orch.patient_folder creating an empty patient folder.
     return orch.OUTPUT_DIR / str(patient_id)
 
 
@@ -85,8 +84,6 @@ def _load_session(patient_id: int) -> dict:
             raise HumanReviewError("Human review session is incomplete")
         return session
 
-    # A session is always pinned to one automatic run. A new orchestrator run
-    # creates a new run_id and therefore cannot reuse old human approval.
     if not isinstance(initial.get("explanation"), dict):
         raise HumanReviewError("Saved Explanation report is incomplete")
     session = {
@@ -113,7 +110,6 @@ def _load_session(patient_id: int) -> dict:
 
 
 def get_review(patient_id: int) -> dict:
-    """Return existing review session or initialize it from latest pipeline output."""
     _ensure_id(patient_id)
     return _load_session(patient_id)
 
@@ -127,7 +123,6 @@ def current_version(session: dict) -> dict:
 
 
 def approve_review(patient_id: int, reviewer: str = "researcher") -> dict:
-    """Explicit human approval, only for a version approved by the Critic."""
     session = get_review(patient_id)
     if session["status"] == "approved":
         raise HumanReviewError("This version is already approved by the investigator")
@@ -156,11 +151,6 @@ def request_revision(
     explanation_runner: Callable[..., Any] | None = None,
     critic_runner: Callable[..., Any] | None = None,
 ) -> dict:
-    """Generate one new version from human feedback and check it with Critic.
-
-    An operation is recorded before calling an LLM. If a request fails, keep
-    the previous reviewed version unchanged; allow a later retry/new request.
-    """
     session = get_review(patient_id)
     if session["status"] == "approved":
         raise HumanReviewError("Approved session is closed; start a new pipeline run to reopen")
@@ -192,12 +182,9 @@ def request_revision(
         critic_runner = run_critic_agent
 
     state, _, _, run_id = _source(patient_id)
-    # The human session must not silently switch to a different automatic run.
     if run_id != session["run_id"]:
         raise HumanReviewError("Pipeline was rerun; reopen the current human review")
     previous_report = prior["explanation"]["explanation"]
-    # Explanation revision_context requires structured issues. Treat human input
-    # as untrusted feedback; the Explanation system prompt and evidence prevail.
     issues = [{
         "code": "HUMAN_FEEDBACK", "claim": "Researcher requested changes",
         "reason": feedback, "evidence": "Investigator feedback (not clinical evidence)",
@@ -218,7 +205,7 @@ def request_revision(
             raise HumanReviewError("Explanation Agent could not generate the revised report")
         if str(revised.get("patientunitstayid")) != str(patient_id):
             raise HumanReviewError("Explanation Agent returned the wrong patient ID")
-        orch.explanation_to_critic_text(revised, patient_id)  # validate completeness
+        orch.explanation_to_critic_text(revised, patient_id)
         if revised["explanation"] == previous_report:
             raise HumanReviewError("New explanation is identical to the previous version")
         reviewed = orch.to_jsonable(critic_runner({
@@ -257,5 +244,4 @@ def request_revision(
         _store(session, patient_id)
         if isinstance(exc, HumanReviewError):
             raise
-        # Avoid returning raw API exception messages, which may include secrets.
         raise HumanReviewError(f"Revision failed ({type(exc).__name__}); previous version was preserved") from exc

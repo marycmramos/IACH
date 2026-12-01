@@ -3,7 +3,10 @@ import json
 import pytest
 
 from agents.vital import vital_agent as vital
-
+from unittest.mock import Mock
+import pandas as pd
+import numpy as np
+import requests
 
 def _sample():
     for patient_id in vital.vital_df.index:
@@ -40,14 +43,6 @@ def test_vital_rejects_fabricated_value(monkeypatch):
     result = vital.run_vital_agent(patient_id)
     assert result.status == "error"
     assert result.agent_output.findings == []
-
-# Additional offline tests using synthetic evidence.
-from unittest.mock import Mock
-import pandas as pd
-import numpy as np
-import requests
-import pytest
-
 
 agent = vital
 DATAFRAME = "vital_df"
@@ -156,7 +151,6 @@ def test_ranges_disabled_synthetic(monkeypatch):
     assert vital.evaluate_vital_ranges({"hr_last":999.,"rr_last":None,"spo2_last":True,"other_last":7}) == [{"variable":"hr_last","value":999.,"flag":"unknown","rule_id":None}]
 
 def test_optional_range_logic(monkeypatch):
-    # Exercise arithmetic only; does not validate the provisional clinical ranges.
     monkeypatch.setattr(vital,"RANGES_VALIDATED",True)
     rows = vital.evaluate_vital_ranges({"hr_min":40.,"hr_mean":80.,"hr_max":120.,"spo2_last":98.})
     assert [r["flag"] for r in rows] == ["low","within_reference","elevated","unknown"]

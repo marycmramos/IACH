@@ -20,7 +20,6 @@ import uuid
 
 
 def make_incorrect_initial_report(real_template: dict) -> dict:
-    """Alter only explanatory prose, never underlying clinical/model evidence."""
     result = deepcopy(real_template)
     if result.get("status") != "success" or not isinstance(result.get("explanation"), dict):
         raise ValueError("A successful structured template explanation is required")
@@ -48,7 +47,6 @@ def run_live_test(patient_id: int = 156906, max_revisions: int = 2) -> dict:
     target_dir = isolated_output_dir / str(patient_id)
     target_dir.mkdir(parents=True, exist_ok=False)
 
-    # Warm cache only: a changed fingerprint is rejected and rerun by orchestrator.
     source_dir = normal_output_dir / str(patient_id)
     for agent_name in ("vital", "laboratory", "clinical"):
         cached = source_dir / f"{agent_name}.json"
@@ -61,13 +59,10 @@ def run_live_test(patient_id: int = 156906, max_revisions: int = 2) -> dict:
     def controlled_agent(patient_state, *args, **kwargs):
         if kwargs.get("revision_context") is not None:
             calls["revision_calls"] += 1
-            # This is the REAL IAedu call, without injecting revised text.
             return original_agent(patient_state, *args, **kwargs)
         if calls["injections"] != 0:
             raise RuntimeError("The synthetic first-round injection was requested twice")
         calls["injections"] += 1
-        # Only the first explanation is synthetic; use the real agent's template
-        # contract to preserve all structured non-narrative outputs.
         template = original_agent(patient_state, use_llm=False)
         return make_incorrect_initial_report(template)
 

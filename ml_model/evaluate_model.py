@@ -111,7 +111,6 @@ def threshold_metrics(y, p, t):
     }
 
 def patient_weights(df):
-    # Mesma ponderação do treino, com class_factor=1.
     repetitions = df.groupby("uniquepid")["uniquepid"].transform("size").to_numpy(dtype=float)
     w = 1.0 / repetitions
     return w * len(w) / w.sum()

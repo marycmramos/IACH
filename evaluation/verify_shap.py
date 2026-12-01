@@ -33,7 +33,6 @@ OUTPUT.mkdir(parents=True, exist_ok=True)
 
 
 def verify_feature_mapping(pipeline, features):
-    """Verifica a correspondencia entre colunas e features."""
 
     preprocess = pipeline.named_steps["preprocess"]
     names = list(preprocess.get_feature_names_out())
@@ -48,8 +47,6 @@ def verify_feature_mapping(pipeline, features):
                 f"Feature desconhecida: {name}"
             )
 
-        # As colunas numericas devem corresponder
-        # exatamente ao nome original.
         if name.startswith("numeric__"):
             assert name == f"numeric__{original}"
 
@@ -59,7 +56,6 @@ def verify_feature_mapping(pipeline, features):
         "Nem todas as 53 features estao representadas."
     )
 
-    # Verificar a configuracao real do OneHotEncoder.
     categorical_pipeline = (
         preprocess.named_transformers_["categorical"]
     )
@@ -94,7 +90,6 @@ def verify_feature_mapping(pipeline, features):
 
 
 def verify_episode(train, test):
-    """Identifica o outcome e confirma o conjunto de teste."""
 
     in_train = train[
         train["patientunitstayid"].eq(EPISODE_ID)
@@ -129,9 +124,6 @@ def verify_episode(train, test):
 
 
 def verify_shap(pipeline, features, row, names, mapping):
-    """Compara SHAP direto do XGBoost com predict.py."""
-
-    # Converter os valores para o formato esperado.
     values = {
         feature: (
             None if pd.isna(row[feature])
@@ -140,7 +132,6 @@ def verify_shap(pipeline, features, row, names, mapping):
         for feature in features
     }
 
-    # Calculo oficial ja usado no projeto.
     result = predict_mortality(values)
 
     X = pd.DataFrame([values], columns=features)
@@ -159,7 +150,6 @@ def verify_shap(pipeline, features, row, names, mapping):
 
     grouped = {feature: 0.0 for feature in features}
 
-    # Agregacao independente das contribuicoes.
     for index, transformed_name in enumerate(names):
         original = original_feature_name(transformed_name)
         grouped[original] += float(contributions[0, index])

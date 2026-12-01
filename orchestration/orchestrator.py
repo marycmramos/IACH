@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / "outputs" / "patients"
 DATA_VERSION = "eicu-clean-v1"
 
-# Preserve the order used in the original notebook.
 AGENT_CONFIG = {
     "vital": {
         "module": "agents.vital.vital_agent",
@@ -58,11 +57,6 @@ def agent_output_path(patient_id: int, agent_name: str) -> Path:
 
 
 def agent_fingerprint(config: dict) -> str:
-    """Version agent code, input CSVs and configured data version.
-
-    Uses file contents for the module and size/mtime for large datasets.
-    Existing notebook-based cache files will naturally be invalidated.
-    """
     module_file = ROOT.joinpath(*config["module"].split(".")).with_suffix(".py")
     if not module_file.is_file():
         raise FileNotFoundError(f"Agent module file missing: {module_file}")
@@ -72,13 +66,12 @@ def agent_fingerprint(config: dict) -> str:
     digest.update(module_file.read_bytes())
     for relative in config["sources"]:
         source = ROOT / relative
-        stat = source.stat()  # ensure required source exists
+        stat = source.stat()
         digest.update(f"{relative}:{stat.st_size}:{stat.st_mtime_ns}".encode("utf-8"))
     return digest.hexdigest()
 
 
 def to_jsonable(value):
-    """Convert Pydantic, numpy-style scalars and nested structures into JSON-safe values."""
     if hasattr(value, "model_dump"):
         return to_jsonable(value.model_dump(mode="json"))
     if isinstance(value, dict):
@@ -95,7 +88,6 @@ def to_jsonable(value):
 
 
 def save_json(path: Path, data: dict) -> None:
-    """Write JSON via a temporary file to avoid partial results."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -182,7 +174,6 @@ def get_or_run_agent(agent_name: str, patient_id: int) -> dict:
 
 
 def load_ml_features(patient_id: int) -> dict:
-    """Get exactly the model's feature columns for one eICU stay."""
     import pandas as pd
     from ml_model.predict import load_model
 
@@ -204,11 +195,6 @@ def load_ml_features(patient_id: int) -> dict:
 
 
 def explanation_to_critic_text(explanation_result: dict, patient_id: int) -> str:
-    """Render every report section for the current text-based Critic contract.
-
-    The original structured Explanation result is preserved separately. Refuse
-    incomplete results rather than allowing the Critic to approve partial text.
-    """
     if not isinstance(explanation_result, dict) or explanation_result.get("status") != "success":
         raise ValueError("A successful Explanation Agent result is required")
     if str(explanation_result.get("patientunitstayid")) != str(patient_id):
@@ -229,11 +215,6 @@ def explanation_to_critic_text(explanation_result: dict, patient_id: int) -> str
 
 
 def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial_explanation: bool = False) -> dict:
-    """Run data analysis, severity, explanation, and Critic-controlled revisions.
-
-    max_revisions is the number of correction rounds *after* initial generation.
-    Human review is always required before clinical interpretation.
-    """
     if isinstance(patient_id, bool) or not isinstance(patient_id, int) or patient_id <= 0:
         raise ValueError("patient_id must be a positive integer")
     if isinstance(max_revisions, bool) or not isinstance(max_revisions, int) or not 0 <= max_revisions <= 10:
@@ -269,8 +250,6 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial
         if not isinstance(features, dict) or not features:
             raise ValueError("Missing or invalid ML features")
 
-        # No APACHE record or no local source file should not block XGBoost.
-        # Other failures are surfaced rather than silently treated as missing data.
         try:
             apache_result = load_apache(patient_id)
         except FileNotFoundError:
@@ -297,14 +276,11 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial
         })
         print("[OK] Severity assessment completed")
 
-        # Run Explanation Agent after Severity
         try:
             from agents.explanation.explanation_agent import run_explanation_agent
 
             explanation_input = {
                 "patientunitstayid": patient_id,
-                # Explanation normalizes SHAP units in place; isolate its input
-                # so Critic still receives the authoritative Severity output.
                 "severity_result": deepcopy(severity),
                 "agent_results": {
                     name: result["data"]
@@ -326,11 +302,8 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial
                     f"Explanation Agent failed: {explanation.get('error')}"
                 )
 
-            # Never leave a stale approval from a previous pipeline run.
-            # Historical reviews are kept in their per-run directories.
             (patient_folder(patient_id) / "critic.json").unlink(missing_ok=True)
 
-            # Preserve the initial result even if Critic is unavailable.
             state["explanation"] = explanation
             save_json(patient_folder(patient_id) / "explanation.json", {
                 "patientunitstayid": patient_id, "result": explanation, "created_at": now(),
@@ -342,8 +315,6 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial
                     "created_at": now(),
                 })
 
-            # Every round is persisted individually. A new pipeline run gets its
-            # own directory, so previous histories are never silently overwritten.
             from agents.critic.critic_agent import run_critic_agent
 
             run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
@@ -374,8 +345,6 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial
                         break
                     if explanation.get("explanation") == previous_report:
                         stop_reason = "unchanged_revision"
-                        # Keep the produced revision for audit, but do not waste
-                        # an LLM review of an identical report.
                         save_json(revision_dir / f"round_{round_index:02d}.json", {
                             "round": round_index,
                             "explanation": explanation,
@@ -451,8 +420,6 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial
                 "human_review_required": True,
                 "history_path": revision_dir.relative_to(ROOT).as_posix(),
             }
-            # Top-level outputs represent the latest *reviewed* report, not
-            # an unreviewed failed or unchanged revision.
             if critic is not None:
                 save_json(patient_folder(patient_id) / "critic.json", {
                     "patientunitstayid": patient_id, "result": critic, "created_at": now(),
@@ -479,7 +446,6 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial
 
 
 def run_full_pipeline(patient_id: int) -> dict:
-    """Backward-compatible entry point; all agents now run by default."""
     return run_orchestrator(patient_id)
 
 
