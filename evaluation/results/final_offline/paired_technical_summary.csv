@@ -1,0 +1,4 @@
+architecture,reports,sections_ok,mortality_ok,shap_units_ok,imputation_disclosed,apache_ok,shap_mentions,shap_supplied,detected_technical_issues
+A,7,7,7,7,7,7,70,70,0
+B,7,7,7,7,7,7,70,70,0
+C,7,7,7,7,7,7,70,70,0

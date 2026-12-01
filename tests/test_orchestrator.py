@@ -511,3 +511,20 @@ def test_invalid_report_never_rendered(result):
 def test_compatibility_entry_point_delegates(monkeypatch):
     monkeypatch.setattr(orch, 'run_orchestrator', lambda patient_id: {'patient':patient_id})
     assert orch.run_full_pipeline(12) == {'patient':12}
+
+def test_experiment_preserves_initial_B_before_revision(isolated, monkeypatch):
+    _install_review_fakes(isolated, monkeypatch, ['needs_revision', 'approved'])
+    state = orch.run_orchestrator(141765, capture_initial_explanation=True)
+    folder = orch.OUTPUT_DIR / '141765'
+    initial = json.loads((folder / 'explanation_B.json').read_text())['result']
+    final = json.loads((folder / 'explanation.json').read_text())['result']
+    assert state['status'] == 'success'
+    assert 'version 1' in initial['explanation']['clinical_summary']
+    assert 'version 2' in final['explanation']['clinical_summary']
+
+
+def test_experiment_preserves_B_when_critic_does_not_approve(isolated, monkeypatch):
+    _install_review_fakes(isolated, monkeypatch, ['needs_revision'])
+    state = orch.run_orchestrator(141765, max_revisions=0, capture_initial_explanation=True)
+    assert state['status'] == 'partial'
+    assert (orch.OUTPUT_DIR / '141765' / 'explanation_B.json').exists()

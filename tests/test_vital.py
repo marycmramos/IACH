@@ -166,3 +166,14 @@ def test_patterns_synthetic(synthetic):
     assert vital.analyse_vital_patterns(vital.get_vital_data(PID)) == [
         {"variable":"hr","pattern_type":"observed_range","value":40.,"source_columns":["hr_min","hr_max"]},
         {"variable":"hr","pattern_type":"last_minus_mean","value":10.,"source_columns":["hr_last","hr_mean"]}]
+
+def test_prepared_sao2_columns_are_not_ignored():
+    row = {'sao2_min': 90., 'sao2_max': 98., 'temp_mean': 37.}
+    assert {x['variable'] for x in vital.evaluate_vital_ranges(row)} == {'spo2_min', 'spo2_max'}
+    assert vital.analyse_vital_patterns(row)[0]['value'] == 8.
+    assert 'sao2_min' in row
+
+
+def test_conflicting_oxygen_aliases_rejected():
+    with pytest.raises(ValueError, match='Conflicting'):
+        vital.normalize_oxygen_columns({'sao2_last': 90., 'spo2_last': 98.})

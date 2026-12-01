@@ -1,0 +1,12 @@
+scenario,description,execution,result,scope,test
+C1,Deterministic wrong-probability detection,offline_mocked_llm,passed,Real numerical guard; semantic response mocked,tests/test_offline_scenarios.py::test_C1_wrong_mortality_is_rejected
+C2,Deterministic imputation check,offline_mocked_llm,passed,Real textual guard; semantic response mocked,tests/test_offline_scenarios.py::test_C2_imputed_measurement_is_rejected
+C3,Causal SHAP issue blocks approval,offline_mocked_llm,passed,Semantic finding supplied by mock; not a detection-accuracy test,tests/test_offline_scenarios.py::test_mock_semantic_issue_blocks_approval[C3_causal_shap]
+C4,APACHE superiority issue blocks approval,offline_mocked_llm,passed,Semantic finding supplied by mock; not a detection-accuracy test,tests/test_offline_scenarios.py::test_mock_semantic_issue_blocks_approval[C4_apache_superiority]
+C5,Maximum revision limit and final non-approval,offline_mocked_llm,passed,Agent outputs simulated; real orchestration,tests/test_orchestrator.py::test_revision_cap_preserves_last_reviewed
+H1,Simplification request forwarded and revised report retained,offline_mocked_llm,passed,Revised text and semantic reviews mocked; no usability claim,tests/test_offline_scenarios.py::test_human_feedback_revision_and_traceability[H1_clarity]
+H2,Imputation clarification request forwarded and original retained,offline_mocked_llm,passed,Revised text and semantic reviews mocked,tests/test_offline_scenarios.py::test_human_feedback_revision_and_traceability[H2_imputation]
+H3,Incorrect risk revision cannot be approved,offline_mocked_llm,passed,Incorrect revision simulated; actual Critic numerical guard,tests/test_offline_scenarios.py::test_H3_false_risk_feedback_cannot_be_approved
+H4,Failed revision preserves current version,offline_mocked_llm,passed,Simulated generator failure; real persistence,tests/test_human_review.py::test_failed_revision_preserves_current_version_and_audits_failure
+H5,Explicit approval persists,offline_mocked_llm,passed,Simulated initial report; actual approval logic,tests/test_human_review.py::test_approval_is_human_explicit_and_persistent
+H6,Version history and feedback preserved,offline_mocked_llm,passed,Simulated agent outputs; real persistence,tests/test_human_review.py::test_revision_uses_existing_evidence_and_preserves_previous_version

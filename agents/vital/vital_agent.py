@@ -118,7 +118,22 @@ VITAL_PREFIXES = ("hr", "rr", "sbp", "dbp", "map", "spo2")
 VITAL_STATS = ("first", "mean", "min", "max", "last")
 
 
+def normalize_oxygen_columns(patient_data: dict) -> dict:
+    """Map prepared CSV sao2 fields to the agent's existing spo2 names."""
+    data = dict(patient_data)
+    for stat in VITAL_STATS:
+        source, target = f"sao2_{stat}", f"spo2_{stat}"
+        if source in data:
+            value = data.pop(source)
+            if target in data and data[target] is not None and value is not None and data[target] != value:
+                raise ValueError(f"Conflicting oxygen saturation aliases: {source}, {target}")
+            if target not in data or data[target] is None:
+                data[target] = value
+    return data
+
+
 def evaluate_vital_ranges(patient_data: dict) -> list[dict]:
+    patient_data = normalize_oxygen_columns(patient_data)
     evaluations = []
     for variable, value in patient_data.items():
         parts = variable.lower().rsplit("_", 1)
@@ -134,6 +149,7 @@ def evaluate_vital_ranges(patient_data: dict) -> list[dict]:
 
 
 def analyse_vital_patterns(patient_data: dict) -> list[dict]:
+    patient_data = normalize_oxygen_columns(patient_data)
     patterns = []
     for prefix in VITAL_PREFIXES:
         values = {s: patient_data.get(f"{prefix}_{s}") for s in VITAL_STATS}

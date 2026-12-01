@@ -228,7 +228,7 @@ def explanation_to_critic_text(explanation_result: dict, patient_id: int) -> str
     return "\n\n".join(sections)
 
 
-def run_orchestrator(patient_id: int, max_revisions: int = 2) -> dict:
+def run_orchestrator(patient_id: int, max_revisions: int = 2, *, capture_initial_explanation: bool = False) -> dict:
     """Run data analysis, severity, explanation, and Critic-controlled revisions.
 
     max_revisions is the number of correction rounds *after* initial generation.
@@ -335,6 +335,12 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2) -> dict:
             save_json(patient_folder(patient_id) / "explanation.json", {
                 "patientunitstayid": patient_id, "result": explanation, "created_at": now(),
             })
+
+            if capture_initial_explanation:
+                save_json(patient_folder(patient_id) / "explanation_B.json", {
+                    "patientunitstayid": patient_id, "result": deepcopy(explanation),
+                    "created_at": now(),
+                })
 
             # Every round is persisted individually. A new pipeline run gets its
             # own directory, so previous histories are never silently overwritten.
@@ -443,7 +449,7 @@ def run_orchestrator(patient_id: int, max_revisions: int = 2) -> dict:
                 "max_revisions": max_revisions,
                 "stop_reason": stop_reason,
                 "human_review_required": True,
-                "history_path": str(revision_dir.relative_to(ROOT)),
+                "history_path": revision_dir.relative_to(ROOT).as_posix(),
             }
             # Top-level outputs represent the latest *reviewed* report, not
             # an unreviewed failed or unchanged revision.
